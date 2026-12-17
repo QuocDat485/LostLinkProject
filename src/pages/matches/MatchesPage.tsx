@@ -1,333 +1,395 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+
+import { useEffect, useState } from 'react'
 
 import {
   Sparkles,
-  Package,
   MapPin,
-  ArrowRight,
+  Package,
+  RefreshCw,
+  LoaderCircle,
   ArrowLeftRight,
-  SearchX,
-  Info,
-  Check,
 } from 'lucide-react'
 
-import { useAuth } from '../../context/auth-context'
+import { aiClient } from '../../services/api/aiClient'
 
-import { getMyMatches } from '../../services/matchingService'
+import MockMatchesPage from './MockMatchesPage'
 
-import ReportCard from '../../components/common/ReportCard'
+interface MatchReport {
+  report_id: string
+  title: string
+  report_type: string
+  category: string
+  location: string
+  caption: string
+}
 
-import type { ReportType } from '../../types/report'
+interface AIMatch {
+  match_id: string
+  status: string
+  lost_report: MatchReport
+  found_report: MatchReport
+  image_similarity: number | null
+  text_similarity: number | null
+  matching_score: number | null
+  location_score: number | null
+  time_score: number | null
+  final_score: number
+}
 
-type MatchFilter = ReportType | 'ALL'
-
-const filters = [
-  { value: 'ALL', label: 'Tất cả' },
-  { value: 'LOST', label: 'Đồ tôi bị mất' },
-  { value: 'FOUND', label: 'Đồ tôi nhặt được' },
-] as const
-
-export default function MatchesPage() {
-  const { user } = useAuth()
-
-  const [filter, setFilter] =
-    useState<MatchFilter>('ALL')
-
-  const [sameLocationOnly, setSameLocationOnly] =
-    useState(false)
-
-  const matches = user
-    ? getMyMatches(user.userId)
-    : []
-
-  const filteredMatches = matches.filter(
-    (match) => {
-      const typeMatched =
-        filter === 'ALL' ||
-        match.sourceReport.type === filter
-
-      const locationMatched =
-        !sameLocationOnly ||
-        match.sameLocation
-
-      return typeMatched && locationMatched
-    }
-  )
+function ScoreRow({
+  label,
+  value,
+}: {
+  label: string
+  value: number | null
+}) {
+  const valid =
+    typeof value === 'number' &&
+    Number.isFinite(value)
 
   return (
-    <main className="bg-background">
+    <div className="space-y-1">
+      <div className="flex justify-between text-xs">
+        <span className="text-text-secondary">
+          {label}
+        </span>
 
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <span className="font-semibold text-primary">
+          {valid ? value.toFixed(3) : '—'}
+        </span>
+      </div>
 
-        {/* ================= HEADER ================= */}
+      <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+        <div
+          className="h-full rounded-full bg-primary"
+          style={{
+            width: `${
+              valid
+                ? Math.max(0, Math.min(1, value)) * 100
+                : 0
+            }%`,
+          }}
+        />
+      </div>
+    </div>
+  )
+}
 
-        <section className="rounded-xl border border-primary/10 bg-primary-light p-5">
+function ReportItem({
+  report,
+}: {
+  report: MatchReport
+}) {
 
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-primary">
+  const found = report.report_type === 'FOUND'
 
-            <Sparkles size={16} />
+  return (
+    <div className="min-w-0 rounded-xl border border-border p-4">
 
-            SMART MATCHING
+      <div className="flex h-24 items-center justify-center rounded-lg bg-primary-light">
+        <Package size={36} className="text-primary" />
+      </div>
 
-          </div>
+      <span className={`mt-3 inline-block rounded-full px-2 py-1 text-xs font-semibold ${
+        found
+          ? 'bg-green-100 text-green-700'
+          : 'bg-orange-100 text-orange-700'
+      }`}>
+        {found ? 'Đã nhặt được' : 'Bị thất lạc'}
+      </span>
 
-          <h1 className="mt-2 text-2xl font-bold tracking-tight">
-            Vật phẩm tương đồng
-          </h1>
+      <h3 className="mt-2 break-words font-semibold">
+        {report.title || report.report_id}
+      </h3>
 
-          <p className="mt-2 text-sm text-text-secondary">
-            Khám phá những vật phẩm có khả năng
-            liên quan đến bài đăng của bạn.
-          </p>
+      <p className="mt-2 flex items-center gap-1 text-xs text-text-secondary">
+        <MapPin size={14} />
+        {report.location || 'Chưa có vị trí'}
+      </p>
 
-        </section>
+      <p className="mt-2 text-xs leading-relaxed text-text-secondary">
+        {report.caption}
+      </p>
 
-        {/* ================= FILTERS ================= */}
+      <p className="mt-2 break-all text-xs text-text-secondary">
+        {report.report_id}
+      </p>
 
-        <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-white p-3">
+    </div>
+  )
+}
 
-          <div className="flex flex-wrap gap-2">
+function LiveMatches() {
 
-            {filters.map((item) => (
+  const [matches, setMatches] =
+    useState<AIMatch[]>([])
 
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={filter === item.value}
-                onClick={() =>
-                  setFilter(item.value)
-                }
-                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                  filter === item.value
-                    ? 'bg-primary text-white'
-                    : 'bg-background text-text-secondary hover:bg-primary-light'
-                }`}
-              >
-                {item.label}
-              </button>
+  const [loading, setLoading] = useState(true)
 
-            ))}
+  const [error, setError] = useState('')
 
-          </div>
+  const [refresh, setRefresh] = useState(0)
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-text-secondary">
+  useEffect(() => {
 
-            <input
-              type="checkbox"
-              checked={sameLocationOnly}
-              onChange={(e) =>
-                setSameLocationOnly(e.target.checked)
-              }
-              className="h-4 w-4 accent-primary"
-            />
+    const controller = new AbortController()
 
-            Chỉ cùng khu vực
+    async function loadMatches() {
 
-          </label>
+      setLoading(true)
+      setError('')
+      setMatches([])
 
-        </section>
+      try {
 
-        {/* ================= MOCK NOTICE ================= */}
+        const response = await aiClient.get(
+          '/ui/matches',
+          { signal: controller.signal }
+        )
 
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-border bg-white p-3">
+        if (!Array.isArray(response.data?.matches)) {
+          throw new Error('Dữ liệu Matching không hợp lệ.')
+        }
 
-          <Info
-            size={17}
-            className="mt-0.5 shrink-0 text-primary"
-          />
+        if (!controller.signal.aborted) {
+          setMatches(response.data.matches)
+        }
 
-          <p className="text-xs leading-relaxed text-text-secondary">
-            Đề xuất thử nghiệm dựa trên danh mục,
-            loại bài đăng và khu vực. Chưa sử dụng
-            AI để xác định độ tương đồng.
-          </p>
+      } catch (err) {
 
+        if (controller.signal.aborted) return
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải kết quả Matching.'
+        )
+
+      } finally {
+
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void loadMatches()
+
+    return () => controller.abort()
+
+  }, [refresh])
+
+  return (
+
+    <main className="mx-auto max-w-6xl px-4 py-6">
+
+      <section className="rounded-2xl bg-primary-light p-6">
+
+        <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+          <Sparkles size={16} />
+          AUTOMATIC MATCHING
         </div>
 
-        {/* ================= RESULTS ================= */}
+        <h1 className="mt-3 text-3xl font-bold">
+          Vật phẩm có khả năng trùng khớp
+        </h1>
 
-        <div className="mt-6 flex items-center justify-between gap-3">
+        <p className="mt-2 text-sm text-text-secondary">
+          AI kết hợp hình ảnh, văn bản, vị trí
+          và thời gian để đề xuất các cặp vật phẩm.
+        </p>
 
-          <h2 className="text-lg font-semibold">
-            Đề xuất cho bạn
+      </section>
+
+      <div className="mt-5 flex items-center justify-between gap-3">
+
+        <div>
+          <h2 className="font-bold">
+            Kết quả đối sánh
           </h2>
 
-          <span className="text-xs font-medium text-primary">
-            {filteredMatches.length} kết quả
-          </span>
+          <p className="mt-1 text-xs text-text-secondary">
+            {loading
+              ? 'Đang tải...'
+              : `${matches.length} cặp vật phẩm`}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => setRefresh(value => value + 1)}
+          className="flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
+          <RefreshCw
+            size={16}
+            className={loading ? 'animate-spin' : ''}
+          />
+          Làm mới
+        </button>
+
+      </div>
+
+      {loading ? (
+
+        <div className="mt-5 rounded-xl border border-border bg-white p-10 text-center">
+          <LoaderCircle
+            className="mx-auto animate-spin text-primary"
+            size={36}
+          />
+          <p className="mt-3 text-sm">
+            Đang tải kết quả AI...
+          </p>
+        </div>
+
+      ) : error ? (
+
+        <div role="alert" className="mt-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+
+      ) : matches.length === 0 ? (
+
+        <div className="mt-5 rounded-xl border border-dashed border-border p-10 text-center">
+          Chưa có vật phẩm phù hợp.
+        </div>
+
+      ) : (
+
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+
+          {matches.map(match => (
+
+            <article
+              key={match.match_id}
+              className="space-y-4 rounded-2xl border border-border bg-white p-4"
+            >
+
+              <div className="flex items-center justify-between gap-2">
+
+                <span className="flex items-center gap-1 rounded-full bg-primary-light px-3 py-1 text-xs font-semibold text-primary">
+                  <Sparkles size={14} />
+                  AI đề xuất
+                </span>
+
+                <div className="text-right">
+                  <p className="text-xs text-text-secondary">
+                    Final Score
+                  </p>
+
+                  <p className="text-2xl font-bold text-primary">
+                    {match.final_score.toFixed(3)}
+                  </p>
+                </div>
+
+              </div>
+
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+
+                <ReportItem report={match.lost_report} />
+
+                <ArrowLeftRight
+                  size={20}
+                  className="text-primary"
+                />
+
+                <ReportItem report={match.found_report} />
+
+              </div>
+
+              <div className="space-y-3 rounded-xl bg-background p-4">
+
+                <h3 className="text-sm font-semibold">
+                  Chi tiết đối sánh
+                </h3>
+
+                <ScoreRow
+                  label="Image similarity"
+                  value={match.image_similarity}
+                />
+
+                <ScoreRow
+                  label="Text similarity"
+                  value={match.text_similarity}
+                />
+
+                <ScoreRow
+                  label="Location score"
+                  value={match.location_score}
+                />
+
+                <ScoreRow
+                  label="Time score"
+                  value={match.time_score}
+                />
+
+              </div>
+
+              <p className="text-xs leading-relaxed text-text-secondary">
+                Đây là ứng viên do AI đề xuất,
+                chưa xác nhận hai vật phẩm là cùng một món đồ.
+              </p>
+
+            </article>
+
+          ))}
 
         </div>
 
-        {filteredMatches.length > 0 ? (
+      )}
 
-          <section className="mt-4 grid gap-4 lg:grid-cols-2">
+      <p className="mt-6 text-center text-xs text-text-secondary">
+        Dữ liệu AI Lab thật · Amazon DynamoDB
+      </p>
 
-            {filteredMatches.map((match) => (
+    </main>
 
-              <article
-                key={match.id}
-                className="min-w-0 rounded-xl border border-border bg-white p-4"
-              >
+  )
+}
 
-                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+export default function MatchesPage() {
 
-                  <ArrowLeftRight size={16} />
+  const [source, setSource] =
+    useState<'live' | 'mock'>('live')
 
-                  Vật phẩm có thể liên quan
+  return (
 
-                </div>
+    <>
 
-                {/* Source report */}
+      <div className="mx-auto flex max-w-6xl gap-2 px-4 pt-4">
 
-                <div className="mt-3 flex items-center gap-3 rounded-lg border border-border bg-background p-3">
+        <button
+          type="button"
+          onClick={() => setSource('live')}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            source === 'live'
+              ? 'bg-primary text-white'
+              : 'border border-border'
+          }`}
+        >
+          AI Matching
+        </button>
 
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary-light text-primary">
-
-                    {match.sourceReport.imageUrl ? (
-
-                      <img
-                        src={match.sourceReport.imageUrl}
-                        alt={match.sourceReport.title}
-                        className="h-full w-full object-contain"
-                      />
-
-                    ) : (
-
-                      <Package size={25} />
-
-                    )}
-
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-
-                    <p className="text-[11px] font-medium text-text-muted">
-                      BÀI ĐĂNG CỦA BẠN
-                    </p>
-
-                    <Link
-                      to={`/reports/${match.sourceReport.id}`}
-                      className="mt-1 block break-words text-sm font-semibold hover:text-primary"
-                    >
-                      {match.sourceReport.title}
-                    </Link>
-
-                    <p className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
-                      <MapPin size={13} />
-                      {match.sourceReport.location}
-                    </p>
-
-                  </div>
-
-                  <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${
-                    match.sourceReport.type === 'LOST'
-                      ? 'bg-red-50 text-red-700'
-                      : 'bg-emerald-50 text-emerald-700'
-                  }`}>
-                    {match.sourceReport.type}
-                  </span>
-
-                </div>
-
-                {/* Target report */}
-
-                <div className="mt-3">
-
-                  <p className="mb-2 text-[11px] font-semibold tracking-wide text-text-secondary">
-                    VẬT PHẨM ĐƯỢC ĐỀ XUẤT
-                  </p>
-
-                  <ReportCard
-                    report={match.matchedReport}
-                  />
-
-                </div>
-
-                {/* Matching reasons */}
-
-                <div className="mt-3 rounded-lg bg-primary-light p-3">
-
-                  <p className="text-xs font-semibold text-primary-dark">
-                    Lý do đề xuất
-                  </p>
-
-                  <div className="mt-2 space-y-1.5">
-
-                    {match.reasons.map((reason) => (
-
-                      <div
-                        key={reason}
-                        className="flex items-center gap-2 text-xs text-primary-dark"
-                      >
-                        <Check size={14} />
-                        {reason}
-                      </div>
-
-                    ))}
-
-                  </div>
-
-                </div>
-
-                {/* Action */}
-
-                <Link
-                  to={`/reports/${match.matchedReport.id}`}
-                  className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark"
-                >
-                  Xem vật phẩm được đề xuất
-                  <ArrowRight size={16} />
-                </Link>
-
-              </article>
-
-            ))}
-
-          </section>
-
-        ) : (
-
-          /* ================= EMPTY STATE ================= */
-
-          <section className="mt-4 rounded-xl border border-dashed border-border bg-white p-8 text-center">
-
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-primary-light text-primary">
-              <SearchX size={28} />
-            </div>
-
-            <h3 className="mt-4 text-lg font-semibold">
-              Chưa có vật phẩm phù hợp
-            </h3>
-
-            <p className="mt-2 text-sm text-text-secondary">
-              Hãy đăng bài vật phẩm hoặc thay đổi
-              bộ lọc để xem thêm đề xuất.
-            </p>
-
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-
-              <Link
-                to="/reports/create?type=LOST"
-                className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white"
-              >
-                Báo mất đồ
-              </Link>
-
-              <Link
-                to="/reports/create?type=FOUND"
-                className="rounded-lg border border-primary/30 px-4 py-2.5 text-sm font-semibold text-primary"
-              >
-                Báo nhặt được đồ
-              </Link>
-
-            </div>
-
-          </section>
-
-        )}
+        <button
+          type="button"
+          onClick={() => setSource('mock')}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            source === 'mock'
+              ? 'bg-primary text-white'
+              : 'border border-border'
+          }`}
+        >
+          Dữ liệu mẫu
+        </button>
 
       </div>
-    </main>
+
+      {source === 'live'
+        ? <LiveMatches />
+        : <MockMatchesPage />
+      }
+
+    </>
+
   )
 }

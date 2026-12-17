@@ -1,310 +1,496 @@
-import {
-  useState,
-  useSyncExternalStore,
-} from 'react'
 
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
 
 import {
   Bell,
-  BellRing,
   Sparkles,
-  ShieldCheck,
-  CircleCheck,
-  CircleX,
-  Handshake,
   CheckCheck,
-  ChevronRight,
-  Check,
+  RefreshCw,
+  LoaderCircle,
+  BellOff,
+  MapPin,
 } from 'lucide-react'
 
-import { useAuth } from '../../context/auth-context'
+import { Link } from 'react-router-dom'
+import { fetchAuthSession } from 'aws-amplify/auth'
 
-import {
-  getNotifications,
-  getUnreadCount,
-  markNotificationRead,
-  markAllNotificationsRead,
-  subscribeNotifications,
-  getNotificationRevision,
-} from '../../services/notificationService'
+import { aiClient } from '../../services/api/aiClient'
 
-const notificationConfig = {
-  MATCH_FOUND: {
-    icon: Sparkles,
-    color: 'bg-purple-50 text-purple-700',
-  },
+import MockNotificationsPage from './MockNotificationsPage'
 
-  CLAIM_RECEIVED: {
-    icon: ShieldCheck,
-    color: 'bg-blue-50 text-blue-700',
-  },
-
-  CLAIM_APPROVED: {
-    icon: CircleCheck,
-    color: 'bg-emerald-50 text-emerald-700',
-  },
-
-  CLAIM_REJECTED: {
-    icon: CircleX,
-    color: 'bg-red-50 text-red-700',
-  },
-
-  HANDOVER_CONFIRMED: {
-    icon: Handshake,
-    color: 'bg-amber-50 text-amber-700',
-  },
-
-  HANDOVER_COMPLETED: {
-    icon: CircleCheck,
-    color: 'bg-primary-light text-primary',
-  },
+interface MatchReport {
+  report_id: string
+  title: string
+  location: string
+  caption: string
 }
 
-function formatDateTime(value?: string) {
-  if (!value) return 'Thời gian chưa cập nhật'
-
-  return new Date(value).toLocaleString('vi-VN')
+interface AIMatch {
+  match_id: string
+  lost_report: MatchReport
+  found_report: MatchReport
+  final_score: number
+  created_at: string
 }
 
-type NotificationFilter = 'ALL' | 'UNREAD'
+function notificationKey(match: AIMatch) {
+  return `${match.match_id}:${match.created_at || ''}`
+}
 
-export default function NotificationsPage() {
-  const { user } = useAuth()
-
-  const [filter, setFilter] =
-    useState<NotificationFilter>('ALL')
-
-  useSyncExternalStore(
-    subscribeNotifications,
-    getNotificationRevision
-  )
-
-  const userId = user?.userId || ''
-
-  const notifications =
-    getNotifications(userId)
-
-  const unreadCount =
-    getUnreadCount(userId)
-
-  const filteredNotifications =
-    notifications.filter(
-      (item) =>
-        filter === 'ALL' || !item.isRead
+function loadReadIds(key: string): string[] {
+  try {
+    const value = JSON.parse(
+      localStorage.getItem(key) || '[]'
     )
 
+    return Array.isArray(value)
+      ? value.filter(
+          (item): item is string =>
+            typeof item === 'string'
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
+function formatDate(value: string) {
+  if (!value) return ''
+
+  const date = new Date(value)
+
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleString('vi-VN')
+}
+
+function AINotifications() {
+
+  const [matches, setMatches] =
+    useState<AIMatch[]>([])
+
+  const [readIds, setReadIds] =
+    useState<string[]>([])
+
+  const [storageKey, setStorageKey] =
+    useState('')
+
+  const [loading, setLoading] =
+    useState(true)
+
+  const [error, setError] =
+    useState('')
+
+  const [refresh, setRefresh] =
+    useState(0)
+
+  useEffect(() => {
+
+    const controller = new AbortController()
+
+    async function loadNotifications() {
+
+      setLoading(true)
+      setError('')
+      setMatches([])
+      setReadIds([])
+      setStorageKey('')
+
+      try {
+
+        const session = await fetchAuthSession()
+
+        const subject =
+          session.tokens?.accessToken?.payload.sub
+
+        if (typeof subject !== 'string') {
+          throw new Error(
+            'Vui lòng đăng nhập để xem thông báo.'
+          )
+        }
+
+        const key = `lostlink-ai-read:${subject}`
+
+        const response = await aiClient.get(
+          '/ui/matches',
+          { signal: controller.signal }
+        )
+
+        const rows = response.data?.matches
+
+        if (!Array.isArray(rows)) {
+          throw new Error(
+            'Dữ liệu thông báo không hợp lệ.'
+          )
+        }
+
+        if (controller.signal.aborted) return
+
+        setStorageKey(key)
+        setReadIds(loadReadIds(key))
+        setMatches(rows)
+
+      } catch (err) {
+
+        if (controller.signal.aborted) return
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải thông báo AI.'
+        )
+
+      } finally {
+
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+
+      }
+    }
+
+    void loadNotifications()
+
+    return () => controller.abort()
+
+  }, [refresh])
+
+  const unreadCount = matches.filter(
+    match => !readIds.includes(
+      notificationKey(match)
+    )
+  ).length
+
+  function saveReadIds(ids: string[]) {
+
+    const unique = [...new Set(ids)]
+
+    setReadIds(unique)
+
+    if (!storageKey) return
+
+    try {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify(unique)
+      )
+    } catch {
+      // Read status remains available in memory.
+    }
+  }
+
+  function markRead(match: AIMatch) {
+    saveReadIds([
+      ...readIds,
+      notificationKey(match),
+    ])
+  }
+
+  function markAllRead() {
+    saveReadIds([
+      ...readIds,
+      ...matches.map(notificationKey),
+    ])
+  }
+
   return (
-    <main className="bg-background">
 
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+    <main className="mx-auto max-w-4xl px-4 py-6">
 
-        {/* ================= HEADER ================= */}
+      {/* HEADER */}
 
-        <section className="flex flex-wrap items-start justify-between gap-4">
+      <section className="rounded-2xl bg-primary-light p-6">
 
-          <div className="flex items-start gap-3">
+        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-primary">
+          <Bell size={16} />
+          AI NOTIFICATIONS
+        </div>
 
-            <div className="rounded-xl bg-primary-light p-3 text-primary">
-              <BellRing size={24} />
-            </div>
+        <h1 className="mt-3 text-3xl font-bold">
+          Thông báo
+        </h1>
 
-            <div>
+        <p className="mt-2 text-sm text-text-secondary">
+          Theo dõi các vật phẩm có khả năng
+          trùng khớp được AI đề xuất.
+        </p>
 
-              <h1 className="text-2xl font-bold tracking-tight">
-                Thông báo
-              </h1>
+      </section>
 
-              <p className="mt-1 text-sm text-text-secondary">
-                Theo dõi hoạt động liên quan
-                đến vật phẩm của bạn.
-              </p>
+      {/* TOOLBAR */}
 
-            </div>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
 
-          </div>
+        <div className="flex items-center gap-2">
+
+          <h2 className="font-bold">
+            Thông báo AI
+          </h2>
+
+          {unreadCount > 0 && (
+            <span className="rounded-full bg-primary px-2 py-1 text-xs font-semibold text-white">
+              {unreadCount} chưa đọc
+            </span>
+          )}
+
+        </div>
+
+        <div className="flex gap-2">
 
           <button
             type="button"
-            disabled={unreadCount === 0}
-            onClick={() =>
-              markAllNotificationsRead(userId)
-            }
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary-light disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={loading}
+            onClick={() => setRefresh(v => v + 1)}
+            className="rounded-lg border border-border bg-white p-2 disabled:opacity-50"
+            aria-label="Làm mới thông báo"
           >
+            <RefreshCw
+              size={17}
+              className={loading ? 'animate-spin' : ''}
+            />
+          </button>
 
+          <button
+            type="button"
+            disabled={loading || unreadCount === 0}
+            onClick={markAllRead}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-xs font-medium disabled:opacity-50"
+          >
             <CheckCheck size={16} />
-
-            Đánh dấu tất cả đã đọc
-
-          </button>
-
-        </section>
-
-        {/* ================= FILTERS ================= */}
-
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-
-          <button
-            type="button"
-            aria-pressed={filter === 'ALL'}
-            onClick={() => setFilter('ALL')}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${
-              filter === 'ALL'
-                ? 'bg-primary text-white'
-                : 'border border-border bg-white text-text-secondary'
-            }`}
-          >
-            Tất cả ({notifications.length})
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={filter === 'UNREAD'}
-            onClick={() => setFilter('UNREAD')}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${
-              filter === 'UNREAD'
-                ? 'bg-primary text-white'
-                : 'border border-border bg-white text-text-secondary'
-            }`}
-          >
-            Chưa đọc ({unreadCount})
+            Đọc tất cả
           </button>
 
         </div>
 
-        {/* ================= NOTIFICATIONS ================= */}
+      </div>
 
-        {filteredNotifications.length > 0 ? (
+      {/* LOADING */}
 
-          <section className="mt-4 space-y-2">
+      {loading ? (
 
-            {filteredNotifications.map((item) => {
+        <div className="mt-5 rounded-xl border border-border bg-white p-10 text-center">
 
-              const config =
-                notificationConfig[item.type]
+          <LoaderCircle
+            size={32}
+            className="mx-auto animate-spin text-primary"
+          />
 
-              const Icon = config.icon
+          <p className="mt-3 text-sm">
+            Đang tải thông báo AI...
+          </p>
 
-              return (
-                <article
-                  key={item.id}
-                  className={`flex items-start gap-3 rounded-xl border p-3 transition sm:p-4 ${
-                    item.isRead
-                      ? 'border-border bg-white'
-                      : 'border-primary/20 bg-primary-light/50'
-                  }`}
-                >
+        </div>
 
-                  {/* Notification icon */}
+      ) : error ? (
 
-                  <div className={`shrink-0 rounded-lg p-3 ${config.color}`}>
-                    <Icon size={21} />
+        <div
+          role="alert"
+          className="mt-5 rounded-lg bg-red-50 p-4 text-sm text-red-700"
+        >
+          {error}
+        </div>
+
+      ) : matches.length === 0 ? (
+
+        <div className="mt-5 rounded-xl border border-dashed border-border bg-white p-10 text-center">
+
+          <BellOff
+            size={36}
+            className="mx-auto text-text-secondary"
+          />
+
+          <p className="mt-3 font-semibold">
+            Chưa có thông báo AI
+          </p>
+
+        </div>
+
+      ) : (
+
+        <div className="mt-5 space-y-3">
+
+          {matches.map(match => {
+
+            const isRead = readIds.includes(
+              notificationKey(match)
+            )
+
+            return (
+
+              <article
+                key={match.match_id}
+                className={`rounded-xl border p-4 transition ${
+                  isRead
+                    ? 'border-border bg-white'
+                    : 'border-primary/20 bg-primary-light'
+                }`}
+              >
+
+                <div className="flex items-start gap-3">
+
+                  <div className="shrink-0 rounded-xl bg-white p-3 text-primary">
+
+                    <Sparkles size={24} />
+
                   </div>
 
-                  {/* Notification content */}
+                  <div className="min-w-0 flex-1">
 
-                  <Link
-                    to={item.link}
-                    onClick={() =>
-                      markNotificationRead(
-                        item.id,
-                        userId
-                      )
-                    }
-                    className="min-w-0 flex-1"
-                  >
+                    <div className="flex items-center gap-2">
 
-                    <h2 className="break-words text-sm font-semibold transition hover:text-primary">
-                      {item.title}
-                    </h2>
+                      <h3 className="text-sm font-bold">
+                        AI đề xuất vật phẩm tương tự
+                      </h3>
 
-                    <p className="mt-1 break-words text-sm leading-relaxed text-text-secondary">
-                      {item.message}
+                      {!isRead && (
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                      )}
+
+                    </div>
+
+                    <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+
+                      Vật phẩm{' '}
+
+                      <strong>
+                        {match.found_report.title ||
+                          match.found_report.report_id}
+                      </strong>
+
+                      {' '}có khả năng phù hợp với tin báo mất{' '}
+
+                      <strong>
+                        {match.lost_report.title ||
+                          match.lost_report.report_id}
+                      </strong>.
+
                     </p>
 
-                    <p className="mt-2 text-xs text-text-muted">
-                      {formatDateTime(item.createdAt)}
+                    <p className="mt-2 flex items-center gap-1 text-xs text-text-secondary">
+
+                      <MapPin size={14} />
+
+                      {match.found_report.location ||
+                        'Chưa có vị trí'}
+
                     </p>
 
-                    <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                      Xem chi tiết
-                      <ChevronRight size={13} />
-                    </span>
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
 
-                  </Link>
+                      <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-primary">
 
-                  {/* Mark as read */}
+                        Final Score:{' '}
 
-                  {!item.isRead && (
+                        {Number.isFinite(match.final_score)
+                          ? match.final_score.toFixed(3)
+                          : '—'}
 
-                    <button
-                      type="button"
-                      aria-label="Đánh dấu đã đọc"
-                      title="Đánh dấu đã đọc"
-                      onClick={() =>
-                        markNotificationRead(
-                          item.id,
-                          userId
-                        )
-                      }
-                      className="shrink-0 rounded-lg p-2 text-primary transition hover:bg-white"
-                    >
-                      <Check size={17} />
-                    </button>
+                      </span>
 
-                  )}
+                      <span className="text-xs text-text-secondary">
 
-                </article>
-              )
-            })}
+                        {formatDate(match.created_at)}
 
-          </section>
+                      </span>
 
-        ) : (
+                    </div>
 
-          /* ================= EMPTY STATE ================= */
+                    <div className="mt-4 flex flex-wrap gap-3">
 
-          <section className="mt-5 rounded-xl border border-dashed border-border bg-white p-8 text-center">
+                      <Link
+                        to="/matches"
+                        onClick={() => markRead(match)}
+                        className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white"
+                      >
 
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-primary-light text-primary">
-              <Bell size={27} />
-            </div>
+                        Xem kết quả đối sánh
 
-            <h2 className="mt-4 text-lg font-semibold">
+                      </Link>
 
-              {filter === 'UNREAD'
-                ? 'Bạn đã đọc tất cả thông báo'
-                : 'Chưa có thông báo'}
+                      {!isRead && (
 
-            </h2>
+                        <button
+                          type="button"
+                          onClick={() => markRead(match)}
+                          className="text-xs font-medium text-text-secondary hover:text-primary"
+                        >
 
-            <p className="mt-2 text-sm text-text-secondary">
-              Các cập nhật về vật phẩm và
-              yêu cầu nhận đồ sẽ xuất hiện tại đây.
-            </p>
+                          Đánh dấu đã đọc
 
-            {filter === 'UNREAD' && (
+                        </button>
 
-              <button
-                type="button"
-                onClick={() => setFilter('ALL')}
-                className="mt-4 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white"
-              >
-                Xem tất cả thông báo
-              </button>
+                      )}
 
-            )}
+                    </div>
 
-          </section>
+                  </div>
 
-        )}
+                </div>
 
-        <p className="mt-5 text-center text-xs text-text-muted">
-          LostLink · Thông báo thử nghiệm
-        </p>
+              </article>
+
+            )
+          })}
+
+        </div>
+
+      )}
+
+      <p className="mt-6 text-center text-xs text-text-secondary">
+
+        Thông báo được tổng hợp từ dữ liệu AI Matching Lab.
+        Trạng thái đã đọc được lưu trên trình duyệt.
+
+      </p>
+
+    </main>
+
+  )
+}
+
+export default function NotificationsPage() {
+
+  const [source, setSource] =
+    useState<'live' | 'mock'>('live')
+
+  return (
+
+    <>
+
+      <div className="mx-auto flex max-w-4xl gap-2 px-4 pt-4">
+
+        <button
+          type="button"
+          onClick={() => setSource('live')}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            source === 'live'
+              ? 'bg-primary text-white'
+              : 'border border-border'
+          }`}
+        >
+          Thông báo AI
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSource('mock')}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            source === 'mock'
+              ? 'bg-primary text-white'
+              : 'border border-border'
+          }`}
+        >
+          Dữ liệu mẫu
+        </button>
 
       </div>
-    </main>
+
+      {source === 'live'
+        ? <AINotifications />
+        : <MockNotificationsPage />
+      }
+
+    </>
+
   )
 }

@@ -1,668 +1,968 @@
 
-import { useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
-
-import {
-  Link,
-  useNavigate,
-  useSearchParams,
-} from 'react-router-dom'
-
-import {
-  ArrowLeft,
-  Search,
-  PackageCheck,
-  ImagePlus,
-  X,
-  ShieldCheck,
-  Sparkles,
-  Send,
-  CircleAlert,
-  LoaderCircle,
-} from 'lucide-react'
-
-import { useAuth } from '../../context/auth-context'
-
-import {
-  REPORT_CATEGORIES,
-  CAMPUS_LOCATIONS,
-} from '../../constants/report'
-
-import { useCreateReport } from '../../hooks/useBackend'
+import { useEffect, useRef, useState } from 'react'
 
 import type {
-  ReportType,
-  ReportCategory,
-} from '../../types/report'
+  FormEvent,
+  ChangeEvent,
+} from 'react'
 
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+import {
+  Sparkles,
+  ImagePlus,
+  LoaderCircle,
+  CheckCircle,
+  AlertCircle,
+  RefreshCw,
+  Package,
+  Clock,
+} from 'lucide-react'
 
-const ALLOWED_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-]
+import { Link } from 'react-router-dom'
 
-const inputClass =
-  'mt-1.5 w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10'
+import { aiClient } from '../../services/api/aiClient'
 
-function getToday() {
-  const now = new Date()
+import MockCreateReportPage from './MockCreateReportPage'
 
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
 
-  return `${year}-${month}-${day}`
+type ReportType = 'LOST' | 'FOUND'
+
+interface AIReport {
+  report_id: string
+  report_type: ReportType
+  title: string
+  location: string
+  processing_status: string
+  item_name?: string
+  category?: string
+  caption?: string
+  color?: string
+  visible_features?: string[]
+  uncertain?: boolean
+  processing_ms?: number
+  attempt_count?: number
+  embedding_dimension?: number
+  error_type?: string
 }
 
-function readImage(file: File): Promise<string> {
+
+const MAX_IMAGE_SIZE = 3 * 1024 * 1024
+
+const inputClass =
+  'mt-2 w-full rounded-lg border border-border bg-white px-3 py-3 text-sm outline-none focus:border-primary'
+
+
+function encodeImage(file: File): Promise<string> {
+
   return new Promise((resolve, reject) => {
+
     const reader = new FileReader()
 
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result)
-      } else {
-        reject(new Error('Không thể đọc hình ảnh.'))
+
+      if (typeof reader.result !== 'string') {
+
+        reject(new Error('Không thể đọc ảnh.'))
+        return
       }
+
+      resolve(reader.result.split(',')[1])
     }
 
     reader.onerror = () => {
-      reject(new Error('Không thể đọc hình ảnh.'))
+      reject(new Error('Không thể đọc ảnh.'))
     }
 
     reader.readAsDataURL(file)
   })
 }
 
-export default function CreateReportPage() {
-  const navigate = useNavigate()
-  const createReportMutation = useCreateReport()
-  const { user } = useAuth()
 
-  const [searchParams, setSearchParams] =
-    useSearchParams()
+function parseReport(data: unknown): AIReport {
 
-  const type: ReportType =
-    searchParams.get('type') === 'FOUND'
-      ? 'FOUND'
-      : 'LOST'
+  if (!data || typeof data !== 'object') {
+    throw new Error('Phản hồi API không hợp lệ.')
+  }
 
-  const isLost = type === 'LOST'
+  const report = (data as { report?: AIReport }).report
+
+  if (!report?.report_id ||
+      typeof report.processing_status !== 'string') {
+
+    throw new Error('Không tìm thấy dữ liệu Report.')
+  }
+
+  return report
+}
+
+
+function LiveCreateReportPage() {
+
+  const [type, setType] =
+    useState<ReportType>('LOST')
 
   const [title, setTitle] = useState('')
 
-  const [category, setCategory] =
-    useState<ReportCategory | ''>('')
+  const [description, setDescription] =
+    useState('')
 
   const [location, setLocation] = useState('')
-  const [occurredDate, setOccurredDate] = useState('')
-  const [description, setDescription] = useState('')
 
-  const [imageUrl, setImageUrl] = useState('')
-  const [imageName, setImageName] = useState('')
+  const [occurredAt, setOccurredAt] =
+    useState('')
 
-  const [readingImage, setReadingImage] =
-    useState(false)
+  const [image, setImage] =
+    useState<File | null>(null)
+
+  const [preview, setPreview] = useState('')
+
+  const [report, setReport] =
+    useState<AIReport | null>(null)
 
   const [loading, setLoading] = useState(false)
+
   const [error, setError] = useState('')
-  const [imageError, setImageError] = useState('')
 
-  const isValid =
-    title.trim().length > 0 &&
-    category !== '' &&
-    location !== '' &&
-    occurredDate !== '' &&
-    occurredDate <= getToday() &&
-    description.trim().length > 0
+  const [pollNotice, setPollNotice] =
+    useState('')
 
-  function changeType(newType: ReportType) {
-    setSearchParams(
-      { type: newType },
-      { replace: true }
-    )
+  const [pollVersion, setPollVersion] =
+    useState(0)
+
+  const requestId = useRef('')
+
+  const submitting = useRef(false)
+
+  const submitController =
+    useRef<AbortController | null>(null)
+
+
+  useEffect(() => {
+
+    return () => {
+      submitController.current?.abort()
+    }
+
+  }, [])
+
+
+  // ================= IMAGE PREVIEW =================
+
+  useEffect(() => {
+
+    if (!image) return
+
+    const url = URL.createObjectURL(image)
+
+    setPreview(url)
+
+    return () => URL.revokeObjectURL(url)
+
+  }, [image])
+
+
+  function changed() {
+
+    requestId.current = ''
+
+    setError('')
   }
 
-  async function handleImageChange(
+
+  function handleImage(
     e: ChangeEvent<HTMLInputElement>
   ) {
+
     const file = e.currentTarget.files?.[0]
 
     e.currentTarget.value = ''
 
     if (!file) return
 
-    setImageError('')
+    changed()
 
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setImageError(
-        'Chỉ hỗ trợ ảnh JPG, PNG và WebP.'
-      )
+    setImage(null)
+    setPreview('')
+
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+
+      setError('Chỉ hỗ trợ JPG và PNG.')
       return
     }
 
-    if (file.size > MAX_IMAGE_SIZE) {
-      setImageError(
-        'Hình ảnh không được vượt quá 5 MB.'
-      )
+    if (file.size === 0 || file.size > MAX_IMAGE_SIZE) {
+
+      setError('Ảnh không hợp lệ hoặc vượt quá 3 MB.')
       return
     }
 
-    setReadingImage(true)
-
-    try {
-      const preview = await readImage(file)
-
-      setImageUrl(preview)
-      setImageName(file.name)
-    } catch {
-      setImageError('Không thể đọc hình ảnh.')
-    } finally {
-      setReadingImage(false)
-    }
+    setImage(file)
   }
 
-  function removeImage() {
-    setImageUrl('')
-    setImageName('')
-    setImageError('')
-  }
+
+  // ================= CREATE REPORT =================
 
   async function handleSubmit(
     e: FormEvent<HTMLFormElement>
   ) {
+
     e.preventDefault()
+
+    if (submitting.current || report) return
+
     setError('')
 
-    if (loading || readingImage || createReportMutation.isPending) return
+    if (
+      !title.trim() ||
+      !description.trim() ||
+      !location.trim() ||
+      !occurredAt ||
+      !image
+    ) {
 
-    if (!isValid || !category) {
-      setError(
-        'Vui lòng điền đầy đủ thông tin hợp lệ.'
-      )
+      setError('Vui lòng nhập đầy đủ thông tin và chọn ảnh.')
       return
     }
 
-    if (!user) {
-      setError('Vui lòng đăng nhập trước khi đăng bài.')
+    const date = new Date(occurredAt)
+
+    if (Number.isNaN(date.getTime())) {
+
+      setError('Thời gian không hợp lệ.')
       return
     }
+
+    submitting.current = true
 
     setLoading(true)
 
-    try {
-      await createReportMutation.mutateAsync({
-        type,
-        title: title.trim(),
-        category,
-        location,
-        occurredDate,
-        description: description.trim(),
-        imageUrl: imageUrl || undefined,
-        ownerId: user.userId,
-      })
+    const controller = new AbortController()
 
-      navigate(
-        isLost ? '/lost' : '/found',
-        { replace: true }
+    submitController.current = controller
+
+    try {
+
+      if (!requestId.current) {
+
+        requestId.current = crypto.randomUUID()
+      }
+
+      const imageBase64 =
+        await encodeImage(image)
+
+      const response = await aiClient.post(
+        '/ui/reports',
+        {
+          request_id: requestId.current,
+          report_type: type,
+          title: title.trim(),
+          description: description.trim(),
+          location: location.trim(),
+          occurred_at: date.toISOString(),
+          image_base64: imageBase64,
+        },
+        {
+          signal: controller.signal,
+        }
       )
+
+      if (controller.signal.aborted) return
+
+      setReport(parseReport(response.data))
+
+      setPollNotice('')
+
     } catch (err) {
+
+      if (controller.signal.aborted) return
+
       setError(
         err instanceof Error
           ? err.message
-          : 'Đăng bài thất bại.'
+          : 'Không thể tạo Report.'
       )
+
     } finally {
-      setLoading(false)
+
+      submitting.current = false
+
+      if (!controller.signal.aborted) {
+        setLoading(false)
+      }
     }
   }
 
+
+  // ================= POLLING AI STATUS =================
+
+  const reportId = report?.report_id
+
+  const processingStatus = report?.processing_status
+
+  useEffect(() => {
+
+    if (!reportId) return
+
+    const controller = new AbortController()
+
+    let timer: ReturnType<typeof setTimeout>
+
+    let attempts = 0
+
+    async function loadStatus() {
+
+      try {
+
+        const response = await aiClient.get(
+          `/ui/reports/${reportId}`,
+          { signal: controller.signal }
+        )
+
+        if (controller.signal.aborted) return
+
+        const next = parseReport(response.data)
+
+        setReport(next)
+        setPollNotice('')
+
+        attempts += 1
+
+        if (
+          next.processing_status === 'READY' ||
+          next.processing_status === 'FAILED'
+        ) {
+
+          return
+        }
+
+        if (attempts >= 30) {
+
+          setPollNotice(
+            'AI vẫn đang xử lý. Bạn có thể kiểm tra lại trạng thái.'
+          )
+
+          return
+        }
+
+        timer = setTimeout(loadStatus, 3000)
+
+      } catch {
+
+        if (!controller.signal.aborted) {
+
+          setPollNotice(
+            'Không thể cập nhật trạng thái. Vui lòng thử lại.'
+          )
+        }
+      }
+    }
+
+    if (
+      processingStatus === 'READY' ||
+      processingStatus === 'FAILED'
+    ) {
+
+      // Avoid unnecessary automatic requests
+      // for completed reports.
+      if (pollVersion === 0) {
+
+        return () => controller.abort()
+      }
+    }
+
+    void loadStatus()
+
+    return () => {
+
+      controller.abort()
+
+      clearTimeout(timer)
+    }
+
+  }, [reportId, processingStatus, pollVersion])
+
+
+  function resetForm() {
+
+    setReport(null)
+
+    setType('LOST')
+
+    setTitle('')
+
+    setDescription('')
+
+    setLocation('')
+
+    setOccurredAt('')
+
+    setImage(null)
+
+    setPreview('')
+
+    setError('')
+
+    setPollNotice('')
+
+    setPollVersion(0)
+
+    requestId.current = ''
+  }
+
+
+  const ready =
+    report?.processing_status === 'READY'
+
+  const failed =
+    report?.processing_status === 'FAILED'
+
   return (
-    <main className="bg-background">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
 
-        {/* Header */}
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
-        >
-          <ArrowLeft size={16} />
-          Quay về trang chủ
-        </Link>
+    <main className="mx-auto max-w-4xl px-4 py-6">
 
-        <h1 className="mt-4 text-2xl font-bold tracking-tight">
-          Đăng bài vật phẩm
+      <section className="rounded-2xl bg-primary-light p-6">
+
+        <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+          <Sparkles size={16} />
+          AI REPORT PROCESSING
+        </div>
+
+        <h1 className="mt-3 text-3xl font-bold">
+          Đăng tin vật phẩm
         </h1>
 
-        <p className="mt-1.5 text-sm text-text-secondary">
-          Cung cấp thông tin để LostLink hỗ trợ
-          tìm kiếm vật phẩm.
+        <p className="mt-2 text-sm text-text-secondary">
+          AI tự động phân tích hình ảnh và tìm kiếm
+          vật phẩm tương tự.
         </p>
+
+      </section>
+
+      {!report ? (
 
         <form
           onSubmit={handleSubmit}
-          className="mt-5 space-y-5"
+          className="mt-5 rounded-xl border border-border bg-white p-5"
         >
 
-          {/* ================= REPORT TYPE ================= */}
+          <fieldset
+            disabled={loading}
+            className="space-y-5"
+          >
 
-          <section className="rounded-xl border border-border bg-white p-4">
+            <section>
 
-            <h2 className="mb-3 text-sm font-semibold">
-              Bạn muốn đăng loại bài nào?
-            </h2>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-
-              <button
-                type="button"
-                aria-pressed={isLost}
-                onClick={() => changeType('LOST')}
-                className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
-                  isLost
-                    ? 'border-primary bg-primary-light'
-                    : 'border-border hover:bg-background'
-                }`}
-              >
-                <div className="rounded-lg bg-red-50 p-3 text-red-600">
-                  <Search size={22} />
-                </div>
-
-                <div className="flex-1">
-                  <p className="text-sm font-semibold">
-                    Báo mất đồ
-                  </p>
-                  <p className="mt-1 text-xs text-text-secondary">
-                    Tôi đang tìm vật phẩm.
-                  </p>
-                </div>
-
-                <span
-                  className={`h-4 w-4 rounded-full border ${
-                    isLost
-                      ? 'border-4 border-primary bg-white'
-                      : 'border-border'
-                  }`}
-                />
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={!isLost}
-                onClick={() => changeType('FOUND')}
-                className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
-                  !isLost
-                    ? 'border-primary bg-primary-light'
-                    : 'border-border hover:bg-background'
-                }`}
-              >
-                <div className="rounded-lg bg-emerald-50 p-3 text-emerald-700">
-                  <PackageCheck size={22} />
-                </div>
-
-                <div className="flex-1">
-                  <p className="text-sm font-semibold">
-                    Báo nhặt được đồ
-                  </p>
-                  <p className="mt-1 text-xs text-text-secondary">
-                    Tôi đang tìm chủ sở hữu.
-                  </p>
-                </div>
-
-                <span
-                  className={`h-4 w-4 rounded-full border ${
-                    !isLost
-                      ? 'border-4 border-primary bg-white'
-                      : 'border-border'
-                  }`}
-                />
-              </button>
-
-            </div>
-          </section>
-
-          {/* ================= MAIN CONTENT ================= */}
-
-          <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
-
-            {/* Item information */}
-            <section className="space-y-4 rounded-xl border border-border bg-white p-5">
-
-              <h2 className="border-b border-border pb-3 text-base font-semibold">
-                Thông tin vật phẩm
+              <h2 className="text-sm font-semibold">
+                Loại tin
               </h2>
 
-              {/* Item name */}
-              <label className="block text-sm font-medium">
-                Tên vật phẩm
-                <span className="ml-1 text-lost">*</span>
+              <div className="mt-2 grid grid-cols-2 gap-3">
 
-                <input
-                  required
-                  maxLength={100}
-                  value={title}
-                  onChange={(e) =>
-                    setTitle(e.target.value)
-                  }
-                  placeholder="VD: Ví da màu đen"
-                  className={inputClass}
-                />
-              </label>
+                {([
+                  ['LOST', 'Tôi bị mất đồ'],
+                  ['FOUND', 'Tôi nhặt được đồ'],
+                ] as const).map(([value, label]) => (
 
-              {/* Category */}
-              <label className="block text-sm font-medium">
-                Danh mục
-                <span className="ml-1 text-lost">*</span>
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      setType(value)
+                      changed()
+                    }}
+                    className={`rounded-lg border p-3 text-sm font-semibold ${
+                      type === value
+                        ? 'border-primary bg-primary-light text-primary'
+                        : 'border-border'
+                    }`}
+                  >
 
-                <select
-                  required
-                  value={category}
-                  onChange={(e) =>
-                    setCategory(
-                      e.target.value as ReportCategory | ''
-                    )
-                  }
-                  className={inputClass}
-                >
-                  <option value="">
-                    Chọn danh mục
-                  </option>
+                    {label}
 
-                  {REPORT_CATEGORIES.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  </button>
 
-              {/* Location */}
-              <label className="block text-sm font-medium">
-                Khu vực
-                <span className="ml-1 text-lost">*</span>
+                ))}
 
-                <select
-                  required
-                  value={location}
-                  onChange={(e) =>
-                    setLocation(e.target.value)
-                  }
-                  className={inputClass}
-                >
-                  <option value="">
-                    Chọn khu vực
-                  </option>
+              </div>
 
-                  {CAMPUS_LOCATIONS.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            </section>
 
-              {/* Date */}
-              <label className="block text-sm font-medium">
-                {isLost
-                  ? 'Ngày mất'
-                  : 'Ngày nhặt được'}
+            <label className="block text-sm font-semibold">
 
-                <span className="ml-1 text-lost">*</span>
+              Tên vật phẩm
 
-                <input
-                  type="date"
-                  required
-                  max={getToday()}
-                  value={occurredDate}
-                  onChange={(e) =>
-                    setOccurredDate(e.target.value)
-                  }
-                  className={inputClass}
-                />
-              </label>
+              <input
+                required
+                maxLength={100}
+                value={title}
+                onChange={e => {
+                  setTitle(e.target.value)
+                  changed()
+                }}
+                className={inputClass}
+                placeholder="Ví da màu đen"
+              />
 
-              {/* Description */}
-              <label className="block text-sm font-medium">
-                Mô tả vật phẩm
-                <span className="ml-1 text-lost">*</span>
+            </label>
 
-                <textarea
-                  required
-                  rows={4}
-                  maxLength={1000}
-                  value={description}
-                  onChange={(e) =>
-                    setDescription(e.target.value)
-                  }
-                  placeholder="Mô tả màu sắc, kích thước, thương hiệu và thông tin nhận dạng chung..."
-                  className={`${inputClass} resize-y`}
-                />
+            <label className="block text-sm font-semibold">
 
-                <span className="mt-1 block text-right text-xs font-normal text-text-muted">
-                  {description.length}/1000
-                </span>
+              Mô tả vật phẩm
+
+              <textarea
+                required
+                rows={4}
+                maxLength={500}
+                value={description}
+                onChange={e => {
+                  setDescription(e.target.value)
+                  changed()
+                }}
+                className={inputClass}
+                placeholder="Mô tả màu sắc và đặc điểm nhận biết..."
+              />
+
+            </label>
+
+            <label className="block text-sm font-semibold">
+
+              Vị trí mất hoặc nhặt được
+
+              <input
+                required
+                maxLength={100}
+                value={location}
+                onChange={e => {
+                  setLocation(e.target.value)
+                  changed()
+                }}
+                className={inputClass}
+                placeholder="Thu vien"
+              />
+
+            </label>
+
+            <label className="block text-sm font-semibold">
+
+              Thời gian xảy ra
+
+              <input
+                required
+                type="datetime-local"
+                value={occurredAt}
+                onChange={e => {
+                  setOccurredAt(e.target.value)
+                  changed()
+                }}
+                className={inputClass}
+              />
+
+            </label>
+
+            <section>
+
+              <h2 className="text-sm font-semibold">
+                Hình ảnh vật phẩm
+              </h2>
+
+              <input
+                id="report-image"
+                type="file"
+                accept="image/jpeg,image/png"
+                onChange={handleImage}
+                className="sr-only"
+              />
+
+              <label
+                htmlFor="report-image"
+                className="mt-3 flex cursor-pointer flex-col items-center rounded-xl border border-dashed border-primary/30 bg-background p-6"
+              >
+
+                {image && preview ? (
+
+                  <img
+                    src={preview}
+                    alt="Ảnh vật phẩm"
+                    className="h-40 rounded-lg object-contain"
+                  />
+
+                ) : (
+
+                  <ImagePlus
+                    size={36}
+                    className="text-primary"
+                  />
+
+                )}
+
+                <p className="mt-3 text-sm font-semibold text-primary">
+
+                  {image
+                    ? 'Thay đổi hình ảnh'
+                    : 'Chọn hình ảnh'}
+
+                </p>
+
+                <p className="mt-1 text-xs text-text-secondary">
+                  JPG, PNG · Tối đa 3 MB
+                </p>
+
               </label>
 
             </section>
 
-            {/* ================= IMAGE UPLOAD ================= */}
+            {error && (
 
-            <div className="space-y-4">
+              <p
+                role="alert"
+                className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+              >
+                {error}
+              </p>
 
-              <section className="rounded-xl border border-border bg-white p-4">
-
-                <h2 className="text-base font-semibold">
-                  Hình ảnh vật phẩm
-                </h2>
-
-                <p className="mt-1 text-xs text-text-secondary">
-                  Thêm ảnh để hỗ trợ nhận diện vật phẩm.
-                </p>
-
-                <input
-                  id="report-image"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={readingImage || loading}
-                  onChange={handleImageChange}
-                  className="peer sr-only"
-                />
-
-                {!imageUrl ? (
-                  <label
-                    htmlFor="report-image"
-                    className="mt-4 flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-primary/30 bg-background p-4 text-center transition hover:border-primary hover:bg-primary-light peer-focus-visible:ring-2 peer-focus-visible:ring-primary"
-                  >
-                    {readingImage ? (
-                      <LoaderCircle
-                        size={28}
-                        className="animate-spin text-primary"
-                      />
-                    ) : (
-                      <ImagePlus
-                        size={30}
-                        className="text-primary"
-                      />
-                    )}
-
-                    <p className="mt-3 text-sm font-semibold text-primary">
-                      {readingImage
-                        ? 'Đang đọc ảnh...'
-                        : 'Chọn ảnh vật phẩm'}
-                    </p>
-
-                    <p className="mt-1 text-xs text-text-secondary">
-                      JPG, PNG, WebP
-                    </p>
-
-                    <p className="mt-1 text-xs text-text-muted">
-                      Tối đa 5 MB
-                    </p>
-                  </label>
-                ) : (
-                  <div className="mt-4">
-
-                    <div className="relative overflow-hidden rounded-xl border border-border bg-background">
-
-                      <img
-                        src={imageUrl}
-                        alt="Ảnh xem trước vật phẩm"
-                        className="h-52 w-full object-contain"
-                      />
-
-                      <button
-                        type="button"
-                        aria-label="Xóa hình ảnh"
-                        onClick={removeImage}
-                        className="absolute right-2 top-2 rounded-lg bg-white p-2 text-red-600 shadow-sm hover:bg-red-50"
-                      >
-                        <X size={17} />
-                      </button>
-
-                    </div>
-
-                    <p className="mt-2 truncate text-xs text-text-secondary">
-                      {imageName}
-                    </p>
-
-                    <label
-                      htmlFor="report-image"
-                      className="mt-3 block cursor-pointer rounded-lg border border-border px-3 py-2 text-center text-sm font-medium text-primary hover:bg-primary-light"
-                    >
-                      Thay đổi hình ảnh
-                    </label>
-
-                  </div>
-                )}
-
-                {imageError && (
-                  <p
-                    role="alert"
-                    className="mt-3 text-xs text-red-600"
-                  >
-                    {imageError}
-                  </p>
-                )}
-
-                <p className="mt-3 text-xs text-text-muted">
-                  Hình ảnh không bắt buộc.
-                </p>
-
-              </section>
-
-              {/* Privacy notice */}
-              <section className="rounded-xl border border-border bg-white p-4">
-
-                <div className="flex items-start gap-3">
-
-                  <ShieldCheck
-                    size={22}
-                    className="shrink-0 text-primary"
-                  />
-
-                  <div>
-                    <h3 className="text-sm font-semibold">
-                      Bảo vệ thông tin cá nhân
-                    </h3>
-
-                    <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                      Không đăng ảnh giấy tờ có thông tin
-                      nhạy cảm chưa được che. Không công khai
-                      các đặc điểm bí mật dùng để xác minh
-                      quyền sở hữu.
-                    </p>
-                  </div>
-
-                </div>
-
-              </section>
-
-              {/* AI notice */}
-              <section className="rounded-xl border border-primary/10 bg-primary-light p-4">
-
-                <div className="flex items-start gap-3">
-
-                  <Sparkles
-                    size={22}
-                    className="shrink-0 text-primary"
-                  />
-
-                  <div>
-                    <h3 className="text-sm font-semibold text-primary-dark">
-                      AI Matching
-                    </h3>
-
-                    <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                      Hình ảnh và mô tả sẽ được sử dụng
-                      để tìm kiếm vật phẩm tương đồng
-                      sau khi tích hợp backend.
-                    </p>
-                  </div>
-
-                </div>
-              </section>
-
-            </div>
-          </div>
-
-          {/* Error */}
-          {error && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700"
-            >
-              <CircleAlert
-                size={18}
-                className="shrink-0"
-              />
-              {error}
-            </div>
-          )}
-
-          {/* ================= ACTIONS ================= */}
-
-          <div className="flex items-center justify-end gap-3 rounded-xl border border-border bg-white p-4">
-
-            <Link
-              to="/"
-              className="rounded-lg border border-border px-5 py-2.5 text-sm font-medium text-text-secondary hover:bg-background"
-            >
-              Hủy
-            </Link>
+            )}
 
             <button
               type="submit"
-              disabled={
-                !isValid ||
-                loading || createReportMutation.isPending ||
-                readingImage
-              }
-              className="flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary p-3 text-sm font-semibold text-white disabled:opacity-50"
             >
-              {loading ? (
-                <LoaderCircle
-                  size={17}
-                  className="animate-spin"
-                />
-              ) : (
-                <Send size={16} />
-              )}
 
               {loading
-                ? 'Đang đăng bài...'
-                : 'Đăng bài'}
+                ? <LoaderCircle size={18} className="animate-spin" />
+                : <Sparkles size={18} />
+              }
+
+              {loading
+                ? 'Đang gửi thông tin...'
+                : 'Đăng tin và phân tích AI'}
+
+            </button>
+
+          </fieldset>
+
+        </form>
+
+      ) : (
+
+        <section className="mt-5 space-y-5 rounded-xl border border-border bg-white p-5">
+
+          <div className="flex items-center gap-3">
+
+            {ready ? (
+
+              <CheckCircle
+                size={36}
+                className="text-green-600"
+              />
+
+            ) : failed ? (
+
+              <AlertCircle
+                size={36}
+                className="text-red-600"
+              />
+
+            ) : (
+
+              <LoaderCircle
+                size={36}
+                className="animate-spin text-primary"
+              />
+
+            )}
+
+            <div>
+
+              <h2 className="text-lg font-bold">
+
+                {ready
+                  ? 'AI đã phân tích xong'
+                  : failed
+                    ? 'AI xử lý thất bại'
+                    : 'Đã tiếp nhận tin, AI đang xử lý'}
+
+              </h2>
+
+              <p className="mt-1 text-xs text-text-secondary">
+                {report.processing_status}
+              </p>
+
+            </div>
+
+          </div>
+
+          {/* Processing lifecycle */}
+
+          <div className="grid grid-cols-3 gap-2">
+
+            {['PENDING', 'PROCESSING', 'READY'].map(
+              (status, index) => {
+
+                const active = (
+                  ready ||
+                  report.processing_status === status ||
+                  (
+                    report.processing_status === 'PROCESSING'
+                    && index === 0
+                  )
+                )
+
+                return (
+
+                  <div
+                    key={status}
+                    className={`rounded-lg p-3 text-center text-xs font-semibold ${
+                      active
+                        ? 'bg-primary-light text-primary'
+                        : 'bg-gray-100 text-gray-500'
+                    }`}
+                  >
+                    {status}
+                  </div>
+
+                )
+              }
+            )}
+
+          </div>
+
+          <div className="rounded-xl bg-background p-4">
+
+            {image && preview && (
+
+              <img
+                src={preview}
+                alt="Ảnh vật phẩm đã gửi"
+                className="mb-4 h-40 w-full rounded-lg object-contain"
+              />
+
+            )}
+
+            <h3 className="font-bold">
+              {report.title}
+            </h3>
+
+            <p className="mt-2 text-sm text-text-secondary">
+              {report.location}
+            </p>
+
+            <p className="mt-2 break-all text-xs text-text-secondary">
+              ID: {report.report_id}
+            </p>
+
+          </div>
+
+          {ready && (
+
+            <div className="space-y-4 rounded-xl border border-primary/20 bg-primary-light p-4">
+
+              <h3 className="flex items-center gap-2 font-bold text-primary">
+                <Sparkles size={18} />
+                Kết quả phân tích AI
+              </h3>
+
+              <div className="grid grid-cols-2 gap-3">
+
+                {[
+                  ['Tên vật phẩm', report.item_name],
+                  ['Danh mục', report.category],
+                  ['Màu sắc', report.color],
+                  [
+                    'Embedding',
+                    report.embedding_dimension
+                      ? `${report.embedding_dimension} chiều`
+                      : undefined
+                  ],
+                ].map(([label, value]) => (
+
+                  <div
+                    key={label}
+                    className="rounded-lg bg-white p-3"
+                  >
+
+                    <p className="text-xs text-text-secondary">
+                      {label}
+                    </p>
+
+                    <p className="mt-1 text-sm font-semibold">
+                      {value || 'Chưa xác định'}
+                    </p>
+
+                  </div>
+
+                ))}
+
+              </div>
+
+              <div>
+
+                <p className="text-sm font-semibold">
+                  AI Caption
+                </p>
+
+                <p className="mt-2 text-sm leading-relaxed">
+                  {report.caption}
+                </p>
+
+              </div>
+
+              {Array.isArray(report.visible_features) && (
+
+                <div className="flex flex-wrap gap-2">
+
+                  {report.visible_features.map((feature, index) => (
+
+                    <span
+                      key={index}
+                      className="rounded-full bg-white px-3 py-1 text-xs"
+                    >
+                      {feature}
+                    </span>
+
+                  ))}
+
+                </div>
+
+              )}
+
+              {report.uncertain && (
+
+                <p className="text-xs text-amber-700">
+                  AI chưa chắc chắn về một số đặc điểm.
+                  Vui lòng kiểm tra lại.
+                </p>
+
+              )}
+
+              {typeof report.processing_ms === 'number' && (
+
+                <p className="flex items-center gap-2 text-xs text-primary">
+
+                  <Clock size={15} />
+
+                  Thời gian xử lý: {report.processing_ms} ms
+
+                </p>
+
+              )}
+
+            </div>
+
+          )}
+
+          {failed && (
+
+            <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {report.error_type || 'AI Processing Failed'}.
+              Có thể kiểm tra lại trạng thái hoặc yêu cầu phục hồi.
+            </p>
+
+          )}
+
+          {pollNotice && (
+
+            <p className="text-sm text-amber-700">
+              {pollNotice}
+            </p>
+
+          )}
+
+          <div className="flex flex-wrap gap-3">
+
+            <button
+              type="button"
+              onClick={() => setPollVersion(v => v + 1)}
+              className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm"
+            >
+
+              <RefreshCw size={16} />
+
+              Kiểm tra trạng thái
+
+            </button>
+
+            {ready && (
+
+              <Link
+                to="/search"
+                className="rounded-lg border border-primary px-4 py-2 text-sm font-semibold text-primary"
+              >
+                Tìm kiếm vật phẩm
+              </Link>
+
+            )}
+
+            <button
+              type="button"
+              onClick={resetForm}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"
+            >
+              Tạo tin khác
             </button>
 
           </div>
 
-          <p className="text-center text-xs text-text-muted">
-            Chế độ thử nghiệm · Mock Data
-          </p>
+        </section>
 
-        </form>
-      </div>
+      )}
+
+      <p className="mt-6 flex items-center justify-center gap-2 text-xs text-text-secondary">
+
+        <Package size={14} />
+
+        LostLink AI Lab · Amazon Web Services
+
+      </p>
+
     </main>
+
+  )
+}
+
+
+export default function CreateReportPage() {
+
+  const [source, setSource] =
+    useState<'live' | 'mock'>('live')
+
+  return (
+
+    <>
+
+      <div className="mx-auto flex max-w-4xl gap-2 px-4 pt-4">
+
+        <button
+          type="button"
+          onClick={() => setSource('live')}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            source === 'live'
+              ? 'bg-primary text-white'
+              : 'border border-border'
+          }`}
+        >
+          Đăng tin AI
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSource('mock')}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            source === 'mock'
+              ? 'bg-primary text-white'
+              : 'border border-border'
+          }`}
+        >
+          Dữ liệu mẫu
+        </button>
+
+      </div>
+
+      {source === 'live'
+        ? <LiveCreateReportPage />
+        : <MockCreateReportPage />
+      }
+
+    </>
+
   )
 }
