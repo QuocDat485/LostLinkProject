@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 
 import {
   Link,
-  useLocation,
 } from 'react-router-dom'
 
 import { Bell } from 'lucide-react'
@@ -10,28 +9,19 @@ import { Bell } from 'lucide-react'
 import { useAuth } from '../../context/auth-context'
 
 import {
-  getUnreadCount,
-  subscribeNotifications,
-  getNotificationRevision,
+  subscribeHistory,
+  historySnapshot,
 } from '../../services/notificationService'
 
 export default function NotificationBell() {
-  const { user } = useAuth()
-
-  // Cập nhật khi chuyển trang
-  useLocation()
-
-  // Cập nhật khi thông báo thay đổi
-  useSyncExternalStore(
-    subscribeNotifications,
-    getNotificationRevision
+  const { user, isAuthenticated, isAdmin } = useAuth()
+  const userId = isAuthenticated && !isAdmin ? user?.userId : undefined
+  const { unreadCount } = useSyncExternalStore(
+    subscribeHistory,
+    () => historySnapshot(userId ?? '')
   )
 
-  const unreadCount = user
-    ? getUnreadCount(user.userId)
-    : 0
-
-  if (!user) return null
+  if (!userId) return null
 
   return (
     <Link

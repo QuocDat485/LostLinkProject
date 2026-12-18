@@ -22,12 +22,11 @@ import { useAuth } from '../../context/auth-context'
 
 import {
   getNotifications,
-  getUnreadCount,
   markNotificationRead,
   markAllNotificationsRead,
   subscribeNotifications,
   getNotificationRevision,
-} from '../../services/notificationService'
+} from '../../services/demoNotificationService'
 
 const notificationConfig = {
   MATCH_FOUND: {
@@ -83,10 +82,10 @@ export default function NotificationsPage() {
   const userId = user?.userId || ''
 
   const notifications =
-    getNotifications(userId)
+    getNotifications(userId, false)
 
   const unreadCount =
-    getUnreadCount(userId)
+    notifications.filter(item => !item.isRead).length
 
   const filteredNotifications =
     notifications.filter(
@@ -128,7 +127,7 @@ export default function NotificationsPage() {
             type="button"
             disabled={unreadCount === 0}
             onClick={() =>
-              markAllNotificationsRead(userId)
+              markAllNotificationsRead(userId, false)
             }
             className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary-light disabled:cursor-not-allowed disabled:opacity-50"
           >

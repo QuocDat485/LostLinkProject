@@ -15,4 +15,11 @@ export interface Notification {
   link: string
   createdAt?: string
   isRead: boolean
+  readAt?: string | null
+}
+
+export interface NotificationPage {
+  notifications: Notification[]
+  unreadCount: number
+  nextCursor: string | null
 }

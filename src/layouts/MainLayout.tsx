@@ -1,19 +1,30 @@
 import { Outlet } from 'react-router-dom'
 
 import Navbar from '../components/common/Navbar'
+
 import DemoBanner from '../components/common/DemoBanner'
+
+import RealtimeNotifications from '../components/common/RealtimeNotifications'
 
 export default function MainLayout() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
 
-      <Navbar />
+      {/* WebSocket Notification */}
+
+      <RealtimeNotifications />
 
       <DemoBanner />
+
+      <Navbar />
+
+      {/* Main Content */}
 
       <div className="flex-1">
         <Outlet />
       </div>
+
+      {/* Footer */}
 
       <footer className="border-t border-border bg-white">
 
