@@ -8,7 +8,12 @@ import { LoaderCircle } from 'lucide-react'
 import { useAuth } from '../context/auth-context'
 
 export default function GuestRoute() {
-  const { isAuthenticated, isLoading } = useAuth()
+  const {
+    isAuthenticated,
+    isLoading,
+    isAdmin,
+  } = useAuth()
+
   const location = useLocation()
 
   if (isLoading) {
@@ -23,6 +28,13 @@ export default function GuestRoute() {
   }
 
   if (isAuthenticated) {
+
+    // Admin always goes to Admin Dashboard
+    if (isAdmin) {
+      return <Navigate to="/admin" replace />
+    }
+
+    // Normal User continues to requested page
     const from = location.state?.from
 
     const destination =
@@ -33,7 +45,12 @@ export default function GuestRoute() {
         ? from
         : '/'
 
-    return <Navigate to={destination} replace />
+    return (
+      <Navigate
+        to={destination}
+        replace
+      />
+    )
   }
 
   return <Outlet />

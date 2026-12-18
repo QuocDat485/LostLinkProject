@@ -3,11 +3,15 @@ import {
   Routes,
   Route,
   Navigate,
+  Outlet,
 } from 'react-router-dom'
 
-// Authentication Context
+import { LoaderCircle } from 'lucide-react'
+
+// Authentication
 import AuthProvider from './context/AuthProvider'
 import ApiQueryProvider from './context/ApiQueryProvider'
+import { useAuth } from './context/auth-context'
 
 // Layout
 import MainLayout from './layouts/MainLayout'
@@ -17,17 +21,16 @@ import ProtectedRoute from './routes/ProtectedRoute'
 import GuestRoute from './routes/GuestRoute'
 import AdminRoute from './routes/AdminRoute'
 
-// Authentication Pages
+// Auth Pages
 import LoginPage from './pages/auth/LoginPage'
 import AccountPage from './pages/auth/AccountPage'
 
-// Pages
+// User Pages
 import HomePage from './pages/home/HomePage'
 import LostPage from './pages/reports/LostPage'
 import FoundPage from './pages/reports/FoundPage'
 import ReportDetailPage from './pages/reports/ReportDetailPage'
 import SearchPage from './pages/search/SearchPage'
-
 import MyReportsPage from './pages/profile/MyReportsPage'
 import CreateReportPage from './pages/reports/CreateReportPage'
 import ClaimFormPage from './pages/claims/ClaimFormPage'
@@ -37,14 +40,41 @@ import NotificationsPage from './pages/notifications/NotificationsPage'
 import MatchesPage from './pages/matches/MatchesPage'
 import MessagesPage from './pages/messages/MessagesPage'
 
-// Admin Pages
+// Admin Page
 import AdminPage from './pages/admin/AdminPage'
+
+// Prevent Admin from opening User pages
+function UserAreaRoute() {
+  const {
+    isAuthenticated,
+    isLoading,
+    isAdmin,
+  } = useAuth()
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <LoaderCircle
+          size={32}
+          className="animate-spin text-primary"
+        />
+      </div>
+    )
+  }
+
+  if (isAuthenticated && isAdmin) {
+    return <Navigate to="/admin" replace />
+  }
+
+  return <Outlet />
+}
 
 function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <ApiQueryProvider>
+
           <Routes>
 
             {/* Guest Routes */}
@@ -78,93 +108,101 @@ function App() {
 
             </Route>
 
-            {/* Main Layout */}
+            {/* ADMIN AREA - separate layout */}
 
-            <Route element={<MainLayout />}>
+            <Route element={<ProtectedRoute />}>
 
-              {/* Public Routes */}
-
-              <Route
-                index
-                element={<HomePage />}
-              />
-
-              {/* Authenticated Routes */}
-
-              <Route element={<ProtectedRoute />}>
+              <Route element={<AdminRoute />}>
 
                 <Route
-                  path="/lost"
-                  element={<LostPage />}
+                  path="/admin"
+                  element={<AdminPage />}
                 />
+
+              </Route>
+
+            </Route>
+
+            {/* USER AREA */}
+
+            <Route element={<UserAreaRoute />}>
+
+              <Route element={<MainLayout />}>
+
+                {/* Public Home */}
 
                 <Route
-                  path="/found"
-                  element={<FoundPage />}
+                  index
+                  element={<HomePage />}
                 />
 
-                <Route
-                  path="/search"
-                  element={<SearchPage />}
-                />
+                {/* Authenticated User Routes */}
 
-                <Route
-                  path="/reports/:id"
-                  element={<ReportDetailPage />}
-                />
-
-                <Route
-                  path="/my-reports"
-                  element={<MyReportsPage />}
-                />
-
-                <Route
-                  path="/reports/create"
-                  element={<CreateReportPage />}
-                />
-
-                <Route
-                  path="/reports/:id/claim"
-                  element={<ClaimFormPage />}
-                />
-
-                <Route
-                  path="/claims"
-                  element={<ClaimReviewPage />}
-                />
-
-                <Route
-                  path="/handover/:id"
-                  element={<HandoverPage />}
-                />
-
-                <Route
-                  path="/notifications"
-                  element={<NotificationsPage />}
-                />
-
-                <Route
-                  path="/matches"
-                  element={<MatchesPage />}
-                />
-
-                <Route
-                  path="/messages"
-                  element={<MessagesPage />}
-                />
-
-                <Route
-                  path="/messages/:id"
-                  element={<MessagesPage />}
-                />
-
-                {/* Admin Routes */}
-
-                <Route element={<AdminRoute />}>
+                <Route element={<ProtectedRoute />}>
 
                   <Route
-                    path="/admin"
-                    element={<AdminPage />}
+                    path="/lost"
+                    element={<LostPage />}
+                  />
+
+                  <Route
+                    path="/found"
+                    element={<FoundPage />}
+                  />
+
+                  <Route
+                    path="/search"
+                    element={<SearchPage />}
+                  />
+
+                  <Route
+                    path="/reports/:id"
+                    element={<ReportDetailPage />}
+                  />
+
+                  <Route
+                    path="/my-reports"
+                    element={<MyReportsPage />}
+                  />
+
+                  <Route
+                    path="/reports/create"
+                    element={<CreateReportPage />}
+                  />
+
+                  <Route
+                    path="/reports/:id/claim"
+                    element={<ClaimFormPage />}
+                  />
+
+                  <Route
+                    path="/claims"
+                    element={<ClaimReviewPage />}
+                  />
+
+                  <Route
+                    path="/handover/:id"
+                    element={<HandoverPage />}
+                  />
+
+                  <Route
+                    path="/notifications"
+                    element={<NotificationsPage />}
+                  />
+
+                  <Route
+                    path="/matches"
+                    element={<MatchesPage />}
+                  />
+
+                  <Route
+                    path="/messages"
+                    element={<MessagesPage />}
+                  />
+
+                  <Route
+                    path="/messages/:id"
+                    element={<MessagesPage />}
                   />
 
                 </Route>
@@ -181,6 +219,7 @@ function App() {
             />
 
           </Routes>
+
         </ApiQueryProvider>
       </AuthProvider>
     </BrowserRouter>
