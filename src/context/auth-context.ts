@@ -1,8 +1,11 @@
 import { createContext, useContext } from 'react'
 import type { AuthUser } from 'aws-amplify/auth'
+import type { UserRole } from '../services/authRole'
 
 type AuthContextType = {
   user: AuthUser | null
+  role: UserRole | null
+  isAdmin: boolean
   isLoading: boolean
   isAuthenticated: boolean
   refreshUser: () => Promise<void>

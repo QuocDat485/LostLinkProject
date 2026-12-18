@@ -1,6 +1,12 @@
-
 import { useEffect, useState } from 'react'
-import { Sparkles, RefreshCw, Package } from 'lucide-react'
+
+import {
+  Sparkles,
+  RefreshCw,
+  Package,
+  LoaderCircle,
+  MapPin,
+} from 'lucide-react'
 
 import { aiClient } from '../../services/api/aiClient'
 import MockMyReportsPage from './MockMyReportsPage'
@@ -14,6 +20,7 @@ interface AIReport {
   category?: string
   caption?: string
   processing_ms?: number
+  image_url?: string | null
 }
 
 const statuses: Record<string, string> = {
@@ -21,6 +28,42 @@ const statuses: Record<string, string> = {
   PROCESSING: 'AI đang phân tích',
   READY: 'Đã phân tích xong',
   FAILED: 'Xử lý thất bại',
+}
+
+function ReportImage({
+  url,
+  title,
+}: {
+  url?: string | null
+  title: string
+}) {
+  const [failed, setFailed] = useState(false)
+
+  if (!url || failed) {
+    return (
+      <div className="flex h-44 w-full flex-col items-center justify-center gap-2 rounded-xl bg-primary-light text-primary">
+        <Package size={36} />
+
+        <span className="text-xs">
+          {failed
+            ? 'Không tải được ảnh'
+            : 'Chưa có hình ảnh'}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-44 w-full overflow-hidden rounded-xl bg-gray-50">
+      <img
+        src={url}
+        alt={title}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="h-full w-full object-contain"
+      />
+    </div>
+  )
 }
 
 function LiveMyReports() {
@@ -35,42 +78,49 @@ function LiveMyReports() {
     setLoading(true)
     setError('')
 
-    aiClient.get('/ui/reports', {
-      signal: controller.signal,
-    }).then(response => {
-      if (!Array.isArray(response.data?.reports)) {
-        throw new Error('Dữ liệu Report không hợp lệ.')
-      }
+    aiClient
+      .get('/ui/reports', {
+        signal: controller.signal,
+      })
+      .then(response => {
+        if (!Array.isArray(response.data?.reports)) {
+          throw new Error('Dữ liệu Report không hợp lệ.')
+        }
 
-      if (!controller.signal.aborted) {
-        setReports(response.data.reports)
-      }
-    }).catch(err => {
-      if (!controller.signal.aborted) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Không thể tải danh sách tin.'
-        )
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted) {
-        setLoading(false)
-      }
-    })
+        if (!controller.signal.aborted) {
+          setReports(response.data.reports)
+        }
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Không thể tải danh sách tin.'
+          )
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      })
 
     return () => controller.abort()
   }, [refresh])
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
-      <section className="rounded-2xl bg-primary-light p-6">
+
+      {/* Header */}
+
+      <section className="rounded-2xl bg-primary-light p-5">
         <p className="flex items-center gap-2 text-xs font-semibold text-primary">
           <Sparkles size={16} />
           AI REPORTS
         </p>
 
-        <h1 className="mt-3 text-3xl font-bold">
+        <h1 className="mt-3 text-2xl font-bold">
           Tin của tôi
         </h1>
 
@@ -79,8 +129,11 @@ function LiveMyReports() {
         </p>
       </section>
 
+      {/* Toolbar */}
+
       <div className="my-5 flex items-center justify-between">
-        <h2 className="font-semibold">
+
+        <h2 className="text-sm font-semibold">
           {reports.length} tin vật phẩm
         </h2>
 
@@ -88,36 +141,83 @@ function LiveMyReports() {
           type="button"
           disabled={loading}
           onClick={() => setRefresh(v => v + 1)}
-          className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm"
+          className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm disabled:opacity-50"
         >
           <RefreshCw
             size={16}
             className={loading ? 'animate-spin' : ''}
           />
+
           Làm mới
         </button>
+
       </div>
 
-      {loading ? (
-        <p role="status">Đang tải dữ liệu...</p>
-      ) : error ? (
-        <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">
+      {/* Loading */}
+
+      {loading && (
+        <div
+          role="status"
+          className="flex justify-center gap-2 py-12 text-sm text-primary"
+        >
+          <LoaderCircle
+            size={20}
+            className="animate-spin"
+          />
+
+          Đang tải bài đăng...
+        </div>
+      )}
+
+      {/* Error */}
+
+      {!loading && error && (
+        <div
+          role="alert"
+          className="rounded-xl bg-red-50 p-4 text-sm text-red-700"
+        >
           {error}
-        </p>
-      ) : reports.length === 0 ? (
-        <p className="rounded-xl border border-border p-8 text-center">
-          Bạn chưa đăng tin AI nào.
-        </p>
-      ) : (
+        </div>
+      )}
+
+      {/* Empty */}
+
+      {!loading && !error && reports.length === 0 && (
+        <div className="rounded-xl border border-border bg-white py-12 text-center">
+
+          <Package
+            size={40}
+            className="mx-auto mb-3 text-text-muted"
+          />
+
+          <p className="font-medium">
+            Bạn chưa có bài đăng nào
+          </p>
+
+        </div>
+      )}
+
+      {/* Report list */}
+
+      {!loading && !error && reports.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+
           {reports.map(report => (
+
             <article
               key={report.report_id}
-              className="space-y-3 rounded-xl border border-border bg-white p-4"
+              className="space-y-3 rounded-2xl border border-border bg-white p-4 shadow-sm"
             >
-              <div className="flex h-28 items-center justify-center rounded-lg bg-primary-light">
-                <Package size={40} className="text-primary" />
-              </div>
+
+              {/* Real image from S3 */}
+
+              <ReportImage
+                key={report.image_url ?? report.report_id}
+                url={report.image_url}
+                title={report.title}
+              />
+
+              {/* Report type */}
 
               <span className="text-xs font-semibold text-primary">
                 {report.report_type === 'LOST'
@@ -125,20 +225,34 @@ function LiveMyReports() {
                   : 'Đã nhặt được'}
               </span>
 
-              <h3 className="font-bold">{report.title}</h3>
+              <h3 className="text-base font-bold">
+                {report.title}
+              </h3>
 
-              <p className="text-sm text-text-secondary">
+              {/* Location */}
+
+              <p className="flex items-center gap-2 text-sm text-text-secondary">
+                <MapPin size={15} />
+
                 {report.location}
               </p>
 
-              <p className={`rounded-lg p-2 text-xs font-semibold ${
-                report.processing_status === 'FAILED'
-                  ? 'bg-red-50 text-red-700'
-                  : 'bg-primary-light text-primary'
-              }`}>
+              {/* Processing status */}
+
+              <p
+                className={`rounded-lg p-2 text-xs font-semibold ${
+                  report.processing_status === 'FAILED'
+                    ? 'bg-red-50 text-red-700'
+                    : report.processing_status === 'READY'
+                      ? 'bg-primary-light text-primary'
+                      : 'bg-amber-50 text-amber-700'
+                }`}
+              >
                 {statuses[report.processing_status] ||
                   report.processing_status}
               </p>
+
+              {/* AI category */}
 
               {report.category && (
                 <p className="text-sm">
@@ -146,11 +260,15 @@ function LiveMyReports() {
                 </p>
               )}
 
+              {/* AI caption */}
+
               {report.caption && (
-                <p className="text-sm text-text-secondary">
+                <p className="text-sm leading-relaxed text-text-secondary">
                   {report.caption}
                 </p>
               )}
+
+              {/* Processing time */}
 
               {typeof report.processing_ms === 'number' && (
                 <p className="text-xs text-primary">
@@ -158,13 +276,16 @@ function LiveMyReports() {
                 </p>
               )}
 
-              <p className="break-all text-xs text-text-secondary">
+              <p className="break-all text-xs text-text-muted">
                 ID: {report.report_id}
               </p>
+
             </article>
           ))}
+
         </div>
       )}
+
     </main>
   )
 }
@@ -174,7 +295,9 @@ export default function MyReportsPage() {
 
   return (
     <>
+
       <div className="mx-auto flex max-w-6xl gap-2 px-4 pt-4">
+
         <button
           type="button"
           onClick={() => setSource('live')}
@@ -198,11 +321,13 @@ export default function MyReportsPage() {
         >
           Dữ liệu mẫu
         </button>
+
       </div>
 
       {source === 'live'
         ? <LiveMyReports />
         : <MockMyReportsPage />}
+
     </>
   )
 }

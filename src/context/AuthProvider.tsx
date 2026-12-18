@@ -12,27 +12,51 @@ import { Hub } from 'aws-amplify/utils'
 
 import { AuthContext } from './auth-context'
 
+import { getCurrentRole } from '../services/authRole'
+import type { UserRole } from '../services/authRole'
+
+type AuthIdentity = {
+  user: AuthUser
+  role: UserRole
+}
+
 export default function AuthProvider({
   children,
 }: {
   children: ReactNode
 }) {
-  const [user, setUser] = useState<AuthUser | null>(null)
+  const [identity, setIdentity] =
+    useState<AuthIdentity | null>(null)
+
   const [isLoading, setIsLoading] = useState(true)
+
   const requestId = useRef(0)
 
   const refreshUser = useCallback(async () => {
     const id = ++requestId.current
 
+    setIsLoading(true)
+
     try {
       const currentUser = await getCurrentUser()
 
+      const currentRole = await getCurrentRole(
+        currentUser.userId
+      )
+
       if (id === requestId.current) {
-        setUser(currentUser)
+        setIdentity(
+          currentRole
+            ? {
+                user: currentUser,
+                role: currentRole,
+              }
+            : null
+        )
       }
     } catch {
       if (id === requestId.current) {
-        setUser(null)
+        setIdentity(null)
       }
     } finally {
       if (id === requestId.current) {
@@ -47,17 +71,15 @@ export default function AuthProvider({
       ({ payload }) => {
         switch (payload.event) {
           case 'signedIn':
+          case 'tokenRefresh':
             void refreshUser()
             break
 
           case 'signedOut':
-            requestId.current++
-            setUser(null)
-            setIsLoading(false)
-            break
-
           case 'tokenRefresh_failure':
-            void refreshUser()
+            requestId.current++
+            setIdentity(null)
+            setIsLoading(false)
             break
         }
       }
@@ -74,9 +96,11 @@ export default function AuthProvider({
   return (
     <AuthContext.Provider
       value={{
-        user,
+        user: identity?.user ?? null,
+        role: identity?.role ?? null,
+        isAdmin: identity?.role === 'Admin',
         isLoading,
-        isAuthenticated: user !== null,
+        isAuthenticated: identity !== null,
         refreshUser,
       }}
     >
