@@ -363,6 +363,11 @@ test('AI text, image and combined search keep their payloads and reject malforme
     assert.equal((await ai.searchAIText(' wallet ', 'FOUND', 'LAB'))[0].report_id, 'ai-only')
     await ai.searchAIImage(file, 'LOST', undefined, 'LAB')
     await ai.searchAIImage(file, 'FOUND', ' black wallet ', 'LAB')
+    assert.deepEqual(fake.requests.map(({ method, url }) => [method, url]), [
+      ['post', '/ui/search/text'],
+      ['post', '/ui/search/image'],
+      ['post', '/ui/search/image'],
+    ])
     assert.deepEqual(fake.requests[0].body, { query: 'wallet', report_type: 'FOUND', source_system: 'LAB' })
     assert.deepEqual(fake.requests[1].body, { mode: 'image', image_base64: 'aW1hZ2U=', report_type: 'LOST', query: '', source_system: 'LAB' })
     assert.equal(fake.requests[2].body.mode, 'combined')
@@ -401,22 +406,24 @@ test('MEM2 search uses source filter and Business IDs, never returns LAB or clos
   const fake = client('https://ai.example.test', () => ({ results: [
     { report_id: 'mem2-1', source_report_id: 'business-1', source_system: 'MEM2' },
     { report_id: 'mem2-2', source_report_id: 'business-2', source_system: 'MEM2' },
+    { report_id: 'mem2-3', source_report_id: 'business-3', source_system: 'MEM2' },
     { report_id: 'lab-1', source_system: 'LAB' },
   ] }))
   const ids = []
   const ai = createAISearchService(fake.api, async id => {
     ids.push(id)
-    return { reportId: id, type: 'FOUND', status: id === 'business-1' ? 'OPEN' : 'CLOSED' }
+    return { reportId: id, ownerId: 'different-account', type: id === 'business-3' ? 'LOST' : 'FOUND', status: id === 'business-2' ? 'CLOSED' : 'OPEN' }
   })
   const results = await ai.searchAIText('wallet', 'FOUND')
-  assert.deepEqual(ids, ['business-1', 'business-2'])
-  assert.equal(fake.requests[0].body.source_system, 'MEM2')
+  assert.deepEqual(ids, ['business-1', 'business-2', 'business-3'])
+  assert.deepEqual(fake.requests[0].body, { query: 'wallet', report_type: 'FOUND', source_system: 'MEM2' })
   assert.deepEqual(results.map(row => row.member.reportId), ['business-1'])
+  assert.deepEqual((await ai.searchAIText('wallet', 'LOST')).map(row => row.member.reportId), ['business-3'])
   const original = globalThis.FileReader
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/jpeg;base64,eA=='; this.onload() } }
   try {
     await ai.searchAIImage(new File(['x'], 'x.jpg', { type: 'image/jpeg' }), 'FOUND')
-    assert.equal(fake.requests.at(-1).body.source_system, 'MEM2')
+    assert.deepEqual(fake.requests.at(-1).body, { mode: 'image', image_base64: 'eA==', report_type: 'FOUND', query: '', source_system: 'MEM2' })
   } finally { globalThis.FileReader = original }
 })
 

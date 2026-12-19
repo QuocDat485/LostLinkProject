@@ -228,7 +228,16 @@ export default function SearchPage({ source = 'MEM2' }: { source?: AISource }) {
 
   function changeMode(newMode: SearchMode) {
 
-    if (submitting.current) return
+    if (submitting.current || newMode === mode) return
+
+    if (newMode === 'text') {
+      setImage(null)
+      setPreview(null)
+      clearSearchImage()
+      if (imageInputRef.current) {
+        imageInputRef.current.value = ''
+      }
+    }
 
     setMode(newMode)
 
