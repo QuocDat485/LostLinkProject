@@ -15,6 +15,9 @@ import { useAuth } from './context/auth-context'
 
 // Layout
 import MainLayout from './layouts/MainLayout'
+import AILabLayout from './pages/ai/AILabLayout'
+import AILabCreatePage from './pages/ai/AILabCreatePage'
+import AILabReportsPage from './pages/ai/AILabReportsPage'
 
 // Route Guards
 import ProtectedRoute from './routes/ProtectedRoute'
@@ -33,12 +36,13 @@ import ReportDetailPage from './pages/reports/ReportDetailPage'
 import SearchPage from './pages/search/SearchPage'
 import MyReportsPage from './pages/profile/MyReportsPage'
 import CreateReportPage from './pages/reports/CreateReportPage'
-import ClaimFormPage from './pages/claims/ClaimFormPage'
-import ClaimReviewPage from './pages/claims/ClaimReviewPage'
-import HandoverPage from './pages/handover/HandoverPage'
 import NotificationsPage from './pages/notifications/NotificationsPage'
 import MatchesPage from './pages/matches/MatchesPage'
-import MessagesPage from './pages/messages/MessagesPage'
+import ClaimFormPage from './pages/claims/ClaimFormPage'
+import ClaimReviewPage from './pages/claims/ClaimReviewPage'
+import ClaimDetailPage from './pages/claims/ClaimDetailPage'
+import HandoverPage from './pages/handover/HandoverPage'
+
 
 // Admin Page
 import AdminPage from './pages/admin/AdminPage'
@@ -139,6 +143,14 @@ function App() {
                 {/* Authenticated User Routes */}
 
                 <Route element={<ProtectedRoute />}>
+                  <Route path="/ai-lab" element={<AILabLayout />}>
+                    <Route index element={<Navigate to="create" replace />} />
+                    <Route path="create" element={<AILabCreatePage />} />
+                    <Route path="reports" element={<AILabReportsPage />} />
+                    <Route path="search" element={<SearchPage key="LAB" source="LAB" />} />
+                    <Route path="matches" element={<MatchesPage source="LAB" />} />
+                    <Route path="notifications" element={<NotificationsPage />} />
+                  </Route>
 
                   <Route
                     path="/lost"
@@ -180,6 +192,8 @@ function App() {
                     element={<ClaimReviewPage />}
                   />
 
+                  <Route path="/claims/:claimId" element={<ClaimDetailPage />} />
+
                   <Route
                     path="/handover/:id"
                     element={<HandoverPage />}
@@ -187,7 +201,7 @@ function App() {
 
                   <Route
                     path="/notifications"
-                    element={<NotificationsPage />}
+                    element={<NotificationsPage showMemberActivity />}
                   />
 
                   <Route
@@ -197,12 +211,12 @@ function App() {
 
                   <Route
                     path="/messages"
-                    element={<MessagesPage />}
+                    element={<Navigate to="/notifications?tab=activity" replace />}
                   />
 
                   <Route
                     path="/messages/:id"
-                    element={<MessagesPage />}
+                    element={<Navigate to="/notifications?tab=activity" replace />}
                   />
 
                 </Route>

@@ -1,6 +1,6 @@
 
 import { getReportById, markReportCompleted } from './reportService'
-import { pushNotification } from './notificationService'
+import { pushNotification } from './demoNotificationService'
 
 import type {
   Claim,

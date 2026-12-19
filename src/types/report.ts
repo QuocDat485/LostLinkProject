@@ -3,6 +3,9 @@ export type ReportType = 'LOST' | 'FOUND'
 export type ReportStatus =
   | 'OPEN'
   | 'COMPLETED'
+  | 'RESERVED'
+  | 'RESOLVED'
+  | 'CLOSED'
 
 export type ReportCategory =
   | 'Điện tử'
@@ -10,6 +13,7 @@ export type ReportCategory =
   | 'Giấy tờ'
   | 'Balo & túi'
   | 'Khác'
+  | 'Chìa khóa'
 
 export interface Report {
   id: string
@@ -22,6 +26,8 @@ export interface Report {
 
   occurredDate?: string
   createdAt?: string
+  source?: 'member2'
+  imageIds?: string[]
   imageUrl?: string
   ownerId?: string
 
@@ -36,6 +42,8 @@ export interface CreateReportInput {
   location: string
   description: string
   occurredDate: string
+  source?: 'member2'
+  imageIds?: string[]
   imageUrl?: string
   ownerId: string
 }

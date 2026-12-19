@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useAuth } from './auth-context'
+import { clearSearchImage } from '../services/aiSearchImage'
 
 function AccountQueryProvider({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient({
@@ -10,6 +11,7 @@ function AccountQueryProvider({ children }: { children: ReactNode }) {
       mutations: { retry: false },
     },
   }))
+  useEffect(() => () => clearSearchImage(), [])
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 

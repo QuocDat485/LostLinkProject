@@ -32,10 +32,10 @@ export default function AuthProvider({
 
   const requestId = useRef(0)
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (showLoading = true) => {
     const id = ++requestId.current
 
-    setIsLoading(true)
+    if (showLoading) setIsLoading(true)
 
     try {
       const currentUser = await getCurrentUser()
@@ -71,8 +71,11 @@ export default function AuthProvider({
       ({ payload }) => {
         switch (payload.event) {
           case 'signedIn':
-          case 'tokenRefresh':
             void refreshUser()
+            break
+          case 'tokenRefresh':
+            // Keep the application and socket mounted during routine token rotation.
+            void refreshUser(false)
             break
 
           case 'signedOut':

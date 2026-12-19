@@ -2,11 +2,10 @@
 import { fetchAuthSession } from 'aws-amplify/auth'
 import { createApiClient } from './apiClient'
 
-const aiBaseURL =
-  import.meta.env.VITE_AI_API_BASE_URL?.trim() || ''
+import { env } from '../../config/env'
 
 export const aiClient = createApiClient(
-  aiBaseURL,
+  env.aiApiBaseUrl,
   async () => {
     const session = await fetchAuthSession()
     const token = session.tokens?.accessToken

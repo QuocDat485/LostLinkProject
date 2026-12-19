@@ -24,7 +24,7 @@ import ConversationList from '../../components/messages/ConversationList'
 
 import ChatPanel from '../../components/messages/ChatPanel'
 
-export default function MessagesPage() {
+export default function MessagesPage({ backendPending = false }: { backendPending?: boolean }) {
 
   const { user } = useAuth()
 
@@ -39,7 +39,7 @@ export default function MessagesPage() {
   const userId = user?.userId || ''
 
   const conversations =
-    getConversations(userId)
+    backendPending ? [] : getConversations(userId)
 
   const selectedConversation = id
     ? conversations.find(
@@ -49,7 +49,7 @@ export default function MessagesPage() {
     : conversations[0]
 
   const invalidConversation =
-    !!id && !selectedConversation
+    !backendPending && !!id && !selectedConversation
 
   return (
     <main className="bg-background">
@@ -110,6 +110,7 @@ export default function MessagesPage() {
             conversations={conversations}
             selectedId={selectedConversation?.id}
             userId={userId}
+            backendPending={backendPending}
           />
 
           {/* Chat panel */}
@@ -136,7 +137,7 @@ export default function MessagesPage() {
 
               <h2 className="mt-4 text-lg font-semibold">
 
-                {invalidConversation
+                {backendPending ? 'Tin nhắn chưa khả dụng' : invalidConversation
                   ? 'Không thể truy cập cuộc trò chuyện'
                   : 'Chưa có cuộc trò chuyện'}
 
@@ -144,7 +145,7 @@ export default function MessagesPage() {
 
               <p className="mt-2 max-w-sm text-sm leading-relaxed text-text-secondary">
 
-                {invalidConversation
+                {backendPending ? 'Bạn có thể theo dõi yêu cầu nhận đồ trong thời gian tính năng nhắn tin chưa khả dụng.' : invalidConversation
                   ? 'Cuộc trò chuyện không tồn tại hoặc bạn không có quyền truy cập.'
                   : 'Sau khi yêu cầu nhận đồ được chấp thuận, bạn có thể bắt đầu trao đổi với người còn lại tại đây.'}
 
@@ -168,7 +169,7 @@ export default function MessagesPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-text-muted">
-          LostLink · Chat thử nghiệm · Chưa kết nối WebSocket
+          {backendPending ? 'LostLink · Tin nhắn' : 'LostLink · Tin nhắn thử nghiệm'}
         </p>
 
       </div>

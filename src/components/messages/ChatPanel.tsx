@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/api/apiError'
 import {
   useEffect,
   useRef,
@@ -109,9 +110,7 @@ export default function ChatPanel({
 
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể gửi tin nhắn.'
+        userErrorMessage(err, 'Không thể gửi tin nhắn.')
       )
     }
   }

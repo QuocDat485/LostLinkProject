@@ -1,3 +1,7 @@
+import { Link } from 'react-router-dom'
+import MemberImage from './MemberImage'
+import { categoryLabels } from '../../hooks/useMember'
+import { itemCategoryLabel } from '../../utils/displayLabels'
 
 import {
   MapPin,
@@ -25,23 +29,27 @@ export default function AISearchResultCard({
         ? 1 - result.distance
         : null
 
-  const isFound = result.report_type === 'FOUND'
+  const member = result.member
+  const reportType = member?.type || result.report_type
+  const category = member?.category ? categoryLabels[member.category] : itemCategoryLabel(result.category)
+  const location = member?.location || result.location
+  const isFound = reportType === 'FOUND'
 
   return (
     <article className="overflow-hidden rounded-xl border border-border bg-white">
 
-      <div className="flex h-36 items-center justify-center bg-primary-light">
-        <Package
+      <div className="flex h-36 items-center justify-center overflow-hidden bg-primary-light">
+        {member?.imageIds?.[0] ? <MemberImage reportId={member.reportId} imageId={member.imageIds[0]} title={member.title} /> : <Package
           size={48}
           className="text-primary"
-        />
+        />}
       </div>
 
       <div className="space-y-3 p-4">
 
         <div className="flex flex-wrap items-center gap-2">
 
-          {result.report_type && (
+          {reportType && (
             <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
               isFound
                 ? 'bg-green-100 text-green-700'
@@ -49,40 +57,40 @@ export default function AISearchResultCard({
             }`}>
               {isFound
                 ? 'Đã nhặt được'
-                : result.report_type === 'LOST'
+                : reportType === 'LOST'
                   ? 'Bị thất lạc'
-                  : result.report_type}
+                  : 'Vật phẩm'}
             </span>
           )}
 
           <span className="inline-flex items-center gap-1 rounded-full bg-primary-light px-2 py-1 text-xs text-primary">
             <Sparkles size={12} />
-            AI Search
+            Kết quả đề xuất
           </span>
 
         </div>
 
         <h3 className="font-bold">
-          {result.title || result.report_id}
+          {member?.title || result.title || 'Vật phẩm chưa có tên'}
         </h3>
 
-        {result.location && (
+        {location && (
           <div className="flex items-center gap-2 text-sm text-text-secondary">
             <MapPin size={15} />
-            {result.location}
+            {location}
           </div>
         )}
 
-        {result.category && (
+        {category && (
           <div className="flex items-center gap-2 text-sm text-text-secondary">
             <Tag size={15} />
-            {result.category}
+            {category}
           </div>
         )}
 
-        {(result.caption || result.description) && (
+        {(member?.description || result.caption || result.description) && (
           <p className="text-sm leading-relaxed text-text-secondary">
-            {result.caption || result.description}
+            {member?.description || result.caption || result.description}
           </p>
         )}
 
@@ -94,7 +102,7 @@ export default function AISearchResultCard({
             <div className="flex items-center justify-between text-xs">
 
               <span className="font-medium text-primary">
-                Cosine similarity
+                Mức độ tương đồng
               </span>
 
               <span className="font-bold text-primary">
@@ -122,8 +130,9 @@ export default function AISearchResultCard({
           </div>
         )}
 
-        <p className="break-all text-xs text-text-secondary">
-          ID: {result.report_id}
+        <div className="break-all text-xs text-text-secondary">
+          Mã bài đăng: {member?.reportId || result.report_id}
+          {member && <Link to={'/reports/' + encodeURIComponent(member.reportId)} className="mt-2 block font-semibold text-primary hover:underline">Xem chi tiết</Link> }
 
 {typeof result.fusion_score === 'number' && (
 
@@ -137,7 +146,7 @@ export default function AISearchResultCard({
 
       <div className="flex justify-between text-xs">
 
-        <span>Image similarity</span>
+        <span>Hình ảnh</span>
 
         <span className="font-semibold">
           {result.image_similarity.toFixed(3)}
@@ -151,7 +160,7 @@ export default function AISearchResultCard({
 
       <div className="flex justify-between text-xs">
 
-        <span>Text similarity</span>
+        <span>Mô tả</span>
 
         <span className="font-semibold">
           {result.text_similarity.toFixed(3)}
@@ -163,7 +172,7 @@ export default function AISearchResultCard({
 
     <div className="flex justify-between border-t border-primary/10 pt-2 text-xs">
 
-      <span>Fusion score (RRF)</span>
+      <span>Điểm xếp hạng kết quả</span>
 
       <span className="font-semibold">
         {result.fusion_score.toFixed(6)}
@@ -174,7 +183,7 @@ export default function AISearchResultCard({
   </div>
 )}
 
-        </p>
+        </div>
 
       </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Bell, BellOff, CheckCheck, CircleCheck, CircleX, Handshake,
   LoaderCircle, RefreshCw, ShieldCheck, Sparkles,
@@ -7,15 +7,27 @@ import {
 import { useAuth } from '../../context/auth-context'
 import { getHistory, historySnapshot, notificationPath, subscribeHistory } from '../../services/notificationService'
 import type { Notification } from '../../types/notification'
-import MockNotificationsPage from './MockNotificationsPage'
+import MemberActivityPage from '../profile/MemberActivityPage'
+import { notificationText } from '../../utils/displayLabels'
 
 const icons = {
   MATCH_FOUND: Sparkles,
+  MATCH_UPDATED: Sparkles,
   CLAIM_RECEIVED: ShieldCheck,
   CLAIM_APPROVED: CircleCheck,
   CLAIM_REJECTED: CircleX,
   HANDOVER_CONFIRMED: Handshake,
   HANDOVER_COMPLETED: CircleCheck,
+}
+
+const notificationTitles: Record<string, string> = {
+  MATCH_FOUND: 'Vật phẩm có khả năng trùng khớp',
+  MATCH_UPDATED: 'Có vật phẩm mới được đề xuất',
+  CLAIM_RECEIVED: 'Bạn nhận được yêu cầu nhận đồ',
+  CLAIM_APPROVED: 'Yêu cầu nhận đồ đã được chấp thuận',
+  CLAIM_REJECTED: 'Yêu cầu nhận đồ đã bị từ chối',
+  HANDOVER_CONFIRMED: 'Có xác nhận bàn giao mới',
+  HANDOVER_COMPLETED: 'Bàn giao vật phẩm thành công',
 }
 
 function formatTime(value?: string) {
@@ -40,7 +52,9 @@ function Feed({ userId }: { userId: string }) {
   async function open(item: Notification) {
     if (!history || !await history.read(item.id)) return
     if (!mounted.current || history !== getHistory(userId)) return
-    const path = notificationPath(item.link)
+    const path = item.type === 'MATCH_UPDATED' || item.type === 'MATCH_FOUND'
+      ? '/matches'
+      : notificationPath(item.link)
     if (path) void navigate(path)
   }
 
@@ -50,7 +64,7 @@ function Feed({ userId }: { userId: string }) {
         <div className="flex items-center gap-3">
           <Bell className="text-primary" />
           <div>
-            <h1 className="text-2xl font-bold">Thông báo</h1>
+            <h1 className="text-2xl font-bold">Đề xuất từ AI</h1>
             <p aria-live="polite" className="text-sm text-primary">{unreadCount} chưa đọc</p>
           </div>
         </div>
@@ -88,8 +102,8 @@ function Feed({ userId }: { userId: string }) {
                 className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left transition hover:border-primary ${item.isRead ? 'border-border bg-white' : 'border-primary/20 bg-primary-light/50'}`}>
                 <Icon className="mt-1 shrink-0 text-primary" size={21} />
                 <span className="min-w-0 flex-1 break-words">
-                  <span className="block text-sm font-semibold">{item.title}</span>
-                  <span className="my-1 block text-sm leading-relaxed text-text-secondary">{item.message}</span>
+                  <span className="block text-sm font-semibold">{notificationText(item.title, notificationTitles[item.type] || 'Thông báo mới')}</span>
+                  <span className="my-1 block text-sm leading-relaxed text-text-secondary">{notificationText(item.message, item.type === 'MATCH_FOUND' || item.type === 'MATCH_UPDATED' ? 'Vui lòng xem các vật phẩm được đề xuất và kiểm tra thông tin.' : 'Vui lòng xem chi tiết để theo dõi thông tin mới nhất.')}</span>
                   <span className="flex flex-wrap gap-3 text-xs text-text-secondary">
                     {formatTime(item.createdAt)}
                     <span className={item.isRead ? '' : 'font-semibold text-primary'}>
@@ -104,14 +118,14 @@ function Feed({ userId }: { userId: string }) {
       </ul>
       {loading && (
         <div role="status" className="flex justify-center gap-2 py-6 text-sm text-primary">
-          <LoaderCircle size={18} className="animate-spin" /> Đang đồng bộ thông báo…
+          <LoaderCircle size={18} className="animate-spin" /> Đang cập nhật thông báo…
         </div>
       )}
       {!loading && !error && !items.length && (
         <div className="rounded-xl border border-dashed border-border bg-white p-8 text-center text-sm">
           <BellOff className="mx-auto mb-3 text-primary" />
           {!unread ? 'Chưa có thông báo' : nextCursor
-            ? 'Không có thông báo chưa đọc trong các trang đã tải.'
+            ? 'Chưa tìm thấy thông báo chưa đọc.'
             : 'Bạn đã đọc tất cả thông báo.'}
         </div>
       )}
@@ -125,22 +139,32 @@ function Feed({ userId }: { userId: string }) {
   )
 }
 
-export default function NotificationsPage() {
+export default function NotificationsPage({ showMemberActivity = false }: { showMemberActivity?: boolean }) {
   const { user, isAdmin } = useAuth()
-  const [demo, setDemo] = useState(false)
-  if (!user || isAdmin) return null
+  const [params, setParams] = useSearchParams()
+  const activity = params.get('tab') === 'activity'
 
+  function selectActivity(value: boolean) {
+    const next = new URLSearchParams(params)
+    if (value) next.set('tab', 'activity')
+    else next.delete('tab')
+    setParams(next, { replace: true })
+  }
+
+  if (!user || isAdmin) return null
   return (
     <>
-      <div className="mx-auto flex max-w-4xl flex-wrap gap-2 px-4 pt-4 sm:px-6">
-        {['Thông báo', 'Nhận đồ & bàn giao (demo)'].map((label, index) => (
-          <button key={label} aria-pressed={demo === Boolean(index)} onClick={() => setDemo(Boolean(index))}
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-text-secondary aria-pressed:bg-primary-light aria-pressed:text-primary">
-            {label}
-          </button>
-        ))}
-      </div>
-      {demo ? <MockNotificationsPage /> : <Feed key={user.userId} userId={user.userId} />}
+      {showMemberActivity && (
+        <div className="mx-auto flex max-w-4xl flex-wrap gap-2 px-4 pt-4 sm:px-6">
+          {['Đề xuất từ AI', 'Nhận đồ và hoạt động'].map((label, index) => (
+            <button key={label} aria-pressed={activity === Boolean(index)} onClick={() => selectActivity(Boolean(index))}
+              className="rounded-lg px-3 py-2 text-sm font-semibold text-text-secondary aria-pressed:bg-primary-light aria-pressed:text-primary">
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {showMemberActivity && activity ? <MemberActivityPage /> : <Feed key={user.userId} userId={user.userId} />}
     </>
   )
 }

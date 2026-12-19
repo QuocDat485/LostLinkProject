@@ -24,7 +24,7 @@ const reports = await load('services/reportService')
 const claims = await load('services/claimService')
 const management = await load('services/reportManagementService')
 const matching = await load('services/matchingService')
-const notifications = await load('services/notificationService')
+const notifications = await load('services/demoNotificationService')
 const { matchesSearch } = await load('utils/search')
 
 const input = {

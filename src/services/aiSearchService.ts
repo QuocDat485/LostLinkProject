@@ -1,10 +1,18 @@
 
 import { aiClient } from './api/aiClient'
+import type { AISource } from './aiReportService'
+import { businessReportId } from './aiMatches'
+import { memberService } from './memberService'
+import type { MemberReport } from './memberService'
+import { ApiError } from './api/apiError'
 
 export type AISearchFilter = 'LOST' | 'FOUND'
 
 export interface AISearchResult {
   report_id: string
+  source_system?: string
+  source_report_id?: string
+  member?: MemberReport
   title?: string
   report_type?: string
   category?: string
@@ -40,24 +48,45 @@ function parseResults(data: any): AISearchResult[] {
   })
 }
 
+export function createAISearchService(client: typeof aiClient, detail = memberService.detail) {
+  async function resolveResults(data: unknown, source: AISource, reportType: AISearchFilter, signal?: AbortSignal) {
+    const rows = parseResults(data).filter(row => !row.source_system || row.source_system === source)
+    if (source === 'LAB') return rows.filter(row => !row.report_id.startsWith('mem2-'))
+    const resolved = await Promise.all(rows.map(async row => {
+      let member: MemberReport
+      try {
+        member = await detail(businessReportId(row), signal)
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null
+        throw error
+      }
+      if (member.type !== reportType || member.status !== 'OPEN') return null
+      return { ...row, member }
+    }))
+    signal?.throwIfAborted()
+    return resolved.filter((row): row is AISearchResult & { member: MemberReport } => row !== null)
+  }
 // TEXT SEARCH
 
-export async function searchAIText(
+async function searchAIText(
   query: string,
-  reportType: AISearchFilter
+  reportType: AISearchFilter,
+  source: AISource = 'MEM2',
+  signal?: AbortSignal,
 ): Promise<AISearchResult[]> {
 
   if (!query.trim()) return []
 
-  const response = await aiClient.post(
+  const response = await client.post(
     '/ui/search/text',
     {
       query: query.trim(),
-      report_type: reportType
-    }
+      report_type: reportType,
+      source_system: source,
+    }, { signal }
   )
 
-  return parseResults(response.data)
+  return resolveResults(response.data, source, reportType, signal)
 }
 
 // IMAGE TO BASE64
@@ -105,25 +134,32 @@ function imageToBase64(file: File): Promise<string> {
 
 // IMAGE & COMBINED SEARCH
 
-export async function searchAIImage(
+async function searchAIImage(
   image: File,
   reportType: AISearchFilter,
-  query?: string
+  query?: string,
+  source: AISource = 'MEM2',
+  signal?: AbortSignal,
 ): Promise<AISearchResult[]> {
 
   const text = query?.trim() || ''
 
   const imageBase64 = await imageToBase64(image)
 
-  const response = await aiClient.post(
+  const response = await client.post(
     '/ui/search/image',
     {
       mode: text ? 'combined' : 'image',
       image_base64: imageBase64,
       report_type: reportType,
-      query: text
-    }
+      query: text,
+      source_system: source,
+    }, { signal }
   )
 
-  return parseResults(response.data)
+  return resolveResults(response.data, source, reportType, signal)
 }
+
+return { searchAIText, searchAIImage }
+}
+export const { searchAIText, searchAIImage } = createAISearchService(aiClient)

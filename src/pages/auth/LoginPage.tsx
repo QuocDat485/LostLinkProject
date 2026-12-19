@@ -1,8 +1,14 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { signIn } from 'aws-amplify/auth'
-import { useAuth } from '../../context/auth-context'
+
+import {
+  signIn,
+  confirmSignIn,
+} from 'aws-amplify/auth'
+
 import { Link } from 'react-router-dom'
+import { useAuth } from '../../context/auth-context'
+
 import {
   Search,
   Mail,
@@ -14,7 +20,7 @@ import {
   Users,
   LoaderCircle,
   ArrowLeft,
-  CircleAlert,
+  KeyRound,
 } from 'lucide-react'
 
 export default function LoginPage() {
@@ -22,12 +28,57 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+
+  const [requiresNewPassword, setRequiresNewPassword] =
+    useState(false)
+
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // Đăng nhập AWS Cognito
-  async function handleLogin(e: FormEvent<HTMLFormElement>) {
+  // ================= ERROR MESSAGE =================
+
+  function getErrorMessage(err: unknown) {
+    if (!(err instanceof Error)) {
+      return 'Đã xảy ra lỗi. Vui lòng thử lại.'
+    }
+
+    switch (err.name) {
+      case 'NotAuthorizedException':
+        return 'Thông tin đăng nhập không hợp lệ, tài khoản đã bị khóa hoặc phiên xác thực đã hết hạn.'
+
+      case 'UserNotFoundException':
+        return 'Thông tin đăng nhập không hợp lệ.'
+
+      case 'UserNotConfirmedException':
+        return 'Tài khoản chưa được xác nhận.'
+
+      case 'InvalidPasswordException':
+        return 'Mật khẩu chưa đáp ứng yêu cầu bảo mật.'
+
+      case 'PasswordResetRequiredException':
+        return 'Bạn cần đặt lại mật khẩu.'
+
+      case 'LimitExceededException':
+      case 'TooManyRequestsException':
+        return 'Bạn đã thực hiện quá nhiều lần. Vui lòng thử lại sau.'
+
+      case 'SignInException':
+        return 'Phiên xác thực đã hết hạn. Vui lòng quay lại đăng nhập.'
+
+      default:
+        return 'Chưa thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.'
+    }
+  }
+
+  // ================= LOGIN =================
+
+  async function handleLogin(
+    e: FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault()
 
     if (loading) return
@@ -44,310 +95,432 @@ export default function LoginPage() {
       if (result.isSignedIn) {
         setPassword('')
         await refreshUser()
-      } else {
-        setError(
-          `Cognito yêu cầu bước xác thực tiếp theo: ${result.nextStep.signInStep}`
-        )
+        return
       }
-    } catch (err) {
+
+      // Tài khoản được Admin tạo bằng mật khẩu tạm thời.
+
+      if (
+        result.nextStep.signInStep ===
+        'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED'
+      ) {
+        setRequiresNewPassword(true)
+        setPassword('')
+        setShowPassword(false)
+        return
+      }
+
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Đăng nhập thất bại. Vui lòng thử lại.'
+        'Tài khoản cần xác minh thêm trước khi đăng nhập. Vui lòng liên hệ quản trị viên nếu cần hỗ trợ.'
       )
+
+    } catch (err) {
+      setError(getErrorMessage(err))
     } finally {
       setLoading(false)
     }
   }
 
+  // ================= NEW PASSWORD =================
+
+  async function handleNewPassword(
+    e: FormEvent<HTMLFormElement>
+  ) {
+    e.preventDefault()
+
+    if (loading) return
+
+    setError('')
+
+    if (newPassword.length < 8) {
+      setError('Mật khẩu phải có ít nhất 8 ký tự.')
+      return
+    }
+
+    if (newPassword !== confirmPassword) {
+      setError('Hai mật khẩu không khớp.')
+      return
+    }
+
+    setLoading(true)
+
+    try {
+      const result = await confirmSignIn({
+        challengeResponse: newPassword,
+      })
+
+      if (result.isSignedIn) {
+        setNewPassword('')
+        setConfirmPassword('')
+
+        await refreshUser()
+
+        return
+      }
+
+      setError(
+        'Tài khoản cần xác minh thêm trước khi đăng nhập. Vui lòng liên hệ quản trị viên nếu cần hỗ trợ.'
+      )
+
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function backToLogin() {
+    setRequiresNewPassword(false)
+    setNewPassword('')
+    setConfirmPassword('')
+    setPassword('')
+    setError('')
+    setShowPassword(false)
+  }
+
+  // ================= UI =================
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-6 sm:px-6">
+    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+
       <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-border bg-white shadow-lg md:grid-cols-2">
 
-        {/* ================= BRANDING ================= */}
+        {/* BRANDING */}
 
-        <section className="relative flex flex-col justify-center overflow-hidden bg-primary-dark p-6 text-white md:p-8">
+        <section className="flex flex-col justify-center bg-primary-dark p-8 text-white md:p-10">
 
-          {/* Background decoration */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/5"
-          />
-
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-white/5"
-          />
-
-          <div className="relative z-10">
-
-            {/* Logo */}
-            <Link
-              to="/"
-              className="mb-6 flex w-fit items-center gap-2.5 md:mb-8"
-            >
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15">
-                <Search size={20} />
-              </div>
-
-              <span className="text-lg font-bold">
-                LostLink
-              </span>
-            </Link>
-
-            {/* Introduction */}
-            <div className="mb-4 inline-flex rounded-full bg-white/10 px-3 py-1.5">
-              <span className="text-xs font-semibold tracking-widest text-green-100">
-                AI-POWERED LOST & FOUND
-              </span>
+          <Link
+            to="/"
+            className="mb-8 flex items-center gap-3"
+          >
+            <div className="rounded-xl bg-white/15 p-2.5">
+              <Search size={24} />
             </div>
 
-            <h1 className="text-3xl font-bold leading-tight md:text-4xl">
-              Kết nối để
-              <br />
-              tìm lại.
-            </h1>
+            <span className="text-xl font-bold">
+              LostLink
+            </span>
+          </Link>
 
-            <p className="mt-4 text-sm leading-relaxed text-green-100">
-              Mỗi vật phẩm thất lạc đều có một cơ hội
-              trở về với chủ nhân.
-            </p>
+          <p className="mb-3 text-xs font-semibold tracking-widest text-green-200">
+            TÌM LẠI VẬT PHẨM THẤT LẠC
+          </p>
 
-            {/* Features */}
-            <div className="mt-6 space-y-4">
+          <h1 className="text-3xl font-bold leading-tight md:text-4xl">
+            Kết nối để
+            <br />
+            tìm lại.
+          </h1>
 
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-white/10 p-2.5">
-                  <ScanSearch size={20} />
-                </div>
+          <p className="mt-5 text-sm leading-relaxed text-green-100">
+            Mỗi vật phẩm thất lạc đều có một cơ hội
+            trở về với chủ nhân.
+          </p>
 
-                <div>
-                  <p className="font-semibold">
-                    Tìm kiếm thông minh
-                  </p>
+          <div className="mt-8 space-y-4 text-sm">
 
-                  <p className="mt-1 text-sm text-green-100">
-                    Tìm vật phẩm bằng hình ảnh và AI.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-white/10 p-2.5">
-                  <ShieldCheck size={20} />
-                </div>
-
-                <div>
-                  <p className="font-semibold">
-                    Xác minh an toàn
-                  </p>
-
-                  <p className="mt-1 text-sm text-green-100">
-                    Bảo vệ quyền sở hữu vật phẩm.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-white/10 p-2.5">
-                  <Users size={20} />
-                </div>
-
-                <div>
-                  <p className="font-semibold">
-                    Kết nối cộng đồng
-                  </p>
-
-                  <p className="mt-1 text-sm text-green-100">
-                    Cùng sinh viên tìm lại đồ thất lạc.
-                  </p>
-                </div>
-              </div>
-
+            <div className="flex items-center gap-3">
+              <ScanSearch size={20} />
+              Tìm kiếm thông minh bằng AI
             </div>
+
+            <div className="flex items-center gap-3">
+              <ShieldCheck size={20} />
+              Xác minh quyền sở hữu an toàn
+            </div>
+
+            <div className="flex items-center gap-3">
+              <Users size={20} />
+              Kết nối cộng đồng sinh viên
+            </div>
+
           </div>
         </section>
 
-        {/* ================= LOGIN FORM ================= */}
+        {/* AUTH FORM */}
 
-        <section className="flex flex-col justify-center p-6 sm:p-7 md:p-8">
+        <section className="p-6 md:p-10">
 
-          {/* Heading */}
-          <div>
-            <span className="rounded-full bg-primary-light px-3 py-1.5 text-xs font-semibold text-primary">
-              CHÀO MỪNG BẠN
-            </span>
+          {!requiresNewPassword ? (
+            <>
+              <h2 className="text-2xl font-bold text-text-primary">
+                Chào mừng trở lại!
+              </h2>
 
-            <h2 className="mt-4 text-2xl font-bold tracking-tight text-text-primary">
-              Chào mừng trở lại!
-            </h2>
+              <p className="mt-2 text-sm text-text-secondary">
+                Đăng nhập vào tài khoản LostLink.
+              </p>
 
-            <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-              Đăng nhập vào tài khoản LostLink để tiếp tục
-              hành trình tìm lại vật phẩm của bạn.
-            </p>
-          </div>
-
-          <form
-            onSubmit={handleLogin}
-            className="mt-6 space-y-4"
-          >
-
-            {/* Email */}
-            <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-sm font-medium text-text-primary"
+              <form
+                onSubmit={handleLogin}
+                className="mt-6 space-y-5"
               >
-                Email
-              </label>
 
-              <div className="flex items-center gap-3 rounded-xl border border-border bg-background/40 px-3 py-2.5 transition focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
+                {/* EMAIL */}
 
-                <Mail
-                  size={19}
-                  className="shrink-0 text-text-muted"
-                />
+                <div>
+                  <label
+                    htmlFor="email"
+                    className="mb-2 block text-sm font-medium"
+                  >
+                    Email
+                  </label>
 
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="username"
-                  required
+                  <div className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 focus-within:border-primary">
+                    <Mail
+                      size={17}
+                      className="text-text-muted"
+                    />
+
+                    <input
+                      id="email"
+                      type="email"
+                      autoComplete="username"
+                      required
+                      disabled={loading}
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      placeholder="name@student.edu.vn"
+                      className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* PASSWORD */}
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+
+                    <label
+                      htmlFor="password"
+                      className="text-sm font-medium"
+                    >
+                      Mật khẩu
+                    </label>
+
+                    <Link
+                      to="/forgot-password"
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Quên mật khẩu?
+                    </Link>
+                  </div>
+
+                  <div className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 focus-within:border-primary">
+                    <Lock
+                      size={17}
+                      className="text-text-muted"
+                    />
+
+                    <input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      disabled={loading}
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu"
+                      className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                    />
+
+                    <button
+                      type="button"
+                      aria-label={
+                        showPassword
+                          ? 'Ẩn mật khẩu'
+                          : 'Hiện mật khẩu'
+                      }
+                      onClick={() => setShowPassword(v => !v)}
+                      className="text-text-muted"
+                    >
+                      {showPassword
+                        ? <EyeOff size={17} />
+                        : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
                   disabled={loading}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@student.edu.vn"
-                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-muted disabled:opacity-60"
-                />
-
-              </div>
-            </div>
-
-            {/* Password */}
-            <div>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-
-                <label
-                  htmlFor="password"
-                  className="text-sm font-medium text-text-primary"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-white transition hover:bg-primary-dark disabled:opacity-60"
                 >
-                  Mật khẩu
-                </label>
+                  {loading && (
+                    <LoaderCircle
+                      size={17}
+                      className="animate-spin"
+                    />
+                  )}
+
+                  {loading
+                    ? 'Đang đăng nhập...'
+                    : 'Đăng nhập'}
+                </button>
+
+              </form>
+
+              <p className="mt-6 text-center text-sm text-text-secondary">
+                Chưa có tài khoản?{' '}
 
                 <Link
-                  to="/forgot-password"
-                  className="text-sm font-medium text-primary transition hover:text-primary-dark hover:underline"
+                  to="/register"
+                  className="font-semibold text-primary hover:underline"
                 >
-                  Quên mật khẩu?
+                  Đăng ký ngay
                 </Link>
+              </p>
 
+              <Link
+                to="/"
+                className="mt-5 block text-center text-sm text-primary hover:underline"
+              >
+                Quay về trang chủ
+              </Link>
+            </>
+
+          ) : (
+
+            /* FIRST LOGIN - NEW PASSWORD */
+
+            <>
+              <div className="mb-5 inline-flex rounded-xl bg-primary-light p-3 text-primary">
+                <KeyRound size={26} />
               </div>
 
-              <div className="flex items-center gap-3 rounded-xl border border-border bg-background/40 px-3 py-2.5 transition focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
+              <h2 className="text-2xl font-bold text-text-primary">
+                Đặt mật khẩu mới
+              </h2>
 
-                <Lock
-                  size={19}
-                  className="shrink-0 text-text-muted"
-                />
+              <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+                Đây là lần đăng nhập đầu tiên.
+                Bạn cần thay đổi mật khẩu tạm thời
+                để tiếp tục sử dụng LostLink.
+              </p>
 
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
+              <form
+                onSubmit={handleNewPassword}
+                className="mt-6 space-y-5"
+              >
+                <div>
+                  <label
+                    htmlFor="newPassword"
+                    className="mb-2 block text-sm font-medium"
+                  >
+                    Mật khẩu mới
+                  </label>
+
+                  <div className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 focus-within:border-primary">
+
+                    <Lock
+                      size={17}
+                      className="text-text-muted"
+                    />
+
+                    <input
+                      id="newPassword"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      disabled={loading}
+                      value={newPassword}
+                      onChange={e => setNewPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu mới"
+                      className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                    />
+
+                    <button
+                      type="button"
+                      aria-label={
+                        showPassword
+                          ? 'Ẩn mật khẩu'
+                          : 'Hiện mật khẩu'
+                      }
+                      onClick={() => setShowPassword(v => !v)}
+                    >
+                      {showPassword
+                        ? <EyeOff size={17} />
+                        : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="confirmPassword"
+                    className="mb-2 block text-sm font-medium"
+                  >
+                    Xác nhận mật khẩu
+                  </label>
+
+                  <input
+                    id="confirmPassword"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    disabled={loading}
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    placeholder="Nhập lại mật khẩu mới"
+                    className="w-full rounded-xl border border-border px-4 py-3 text-sm outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="rounded-lg bg-primary-light p-3 text-xs leading-relaxed text-primary-dark">
+                  Sử dụng mật khẩu dài ít nhất 8 ký tự,
+                  kết hợp chữ hoa, chữ thường,
+                  chữ số và ký tự đặc biệt.
+                </div>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
                   disabled={loading}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Nhập mật khẩu"
-                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-muted disabled:opacity-60"
-                />
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60"
+                >
+                  {loading && (
+                    <LoaderCircle
+                      size={17}
+                      className="animate-spin"
+                    />
+                  )}
+
+                  {loading
+                    ? 'Đang cập nhật...'
+                    : 'Xác nhận mật khẩu mới'}
+                </button>
 
                 <button
                   type="button"
-                  aria-label={
-                    showPassword
-                      ? 'Ẩn mật khẩu'
-                      : 'Hiện mật khẩu'
-                  }
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="shrink-0 text-text-muted transition hover:text-primary"
+                  disabled={loading}
+                  onClick={backToLogin}
+                  className="flex w-full items-center justify-center gap-2 text-sm text-primary"
                 >
-                  {showPassword
-                    ? <EyeOff size={19} />
-                    : <Eye size={19} />
-                  }
+                  <ArrowLeft size={16} />
+                  Quay lại đăng nhập
                 </button>
 
-              </div>
-            </div>
-
-            {/* Error message */}
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700"
-              >
-                <CircleAlert
-                  size={18}
-                  className="mt-0.5 shrink-0"
-                />
-
-                <span>{error}</span>
-              </div>
-            )}
-
-            {/* Login button */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading && (
-                <LoaderCircle
-                  size={19}
-                  className="animate-spin"
-                />
-              )}
-
-              {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
-            </button>
-
-          </form>
-
-          {/* ================= REGISTER ================= */}
-
-          <div className="mt-5 text-center text-sm">
-
-            <span className="text-text-secondary">
-              Chưa có tài khoản?{' '}
-            </span>
-
-            <Link
-              to="/register"
-              className="font-semibold text-primary transition hover:text-primary-dark hover:underline"
-            >
-              Đăng ký ngay
-            </Link>
-
-          </div>
-
-          {/* Divider */}
-          <div className="my-5 border-t border-border" />
-
-          {/* Back to homepage */}
-          <Link
-            to="/"
-            className="flex items-center justify-center gap-2 text-sm font-medium text-text-secondary transition hover:text-primary"
-          >
-            <ArrowLeft size={16} />
-            Quay về trang chủ
-          </Link>
-
-          <p className="mt-4 text-center text-xs text-text-muted">
-            LostLink · Campus Community
-          </p>
+              </form>
+            </>
+          )}
 
         </section>
       </div>

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { signOut } from 'aws-amplify/auth'
 import { useAuth } from '../../context/auth-context'
+import { accountRoleLabel, reportTypeLabel, reportStatusLabel, processingStatusLabel, matchStatusLabel } from '../../utils/displayLabels'
+import { useAccountDisplayName } from '../../hooks/useAccountDisplayName'
 
 import AdminUsersPanel from '../../components/admin/AdminUsersPanel'
 
@@ -80,11 +82,21 @@ function StatusBadge({ value }: { value: string }) {
     return <span>{value}</span>
   }
 
+  const label = ['READY', 'PENDING', 'PROCESSING', 'FAILED'].includes(value)
+    ? processingStatusLabel(value)
+    : ['LOST', 'FOUND'].includes(value)
+      ? reportTypeLabel(value)
+      : ['ADMIN', 'USER'].includes(value)
+        ? accountRoleLabel(value)
+        : value === 'ACTIVE' ? 'Đang hoạt động'
+          : value === 'LOCKED' ? 'Đã khóa'
+            : value === 'CANDIDATE' ? matchStatusLabel(value) : reportStatusLabel(value)
+
   return (
     <span
       className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${color}`}
     >
-      {value}
+      {label}
     </span>
   )
 }
@@ -209,14 +221,14 @@ function OverviewPage({
         </button>
 
         <StatCard
-          title="Bài LOST"
+          title="Bài báo mất đồ"
           value={reports.filter(row => row[2] === 'LOST').length}
           icon={Package}
           color="bg-amber-100 text-amber-700"
         />
 
         <StatCard
-          title="Bài FOUND"
+          title="Bài nhặt được đồ"
           value={reports.filter(row => row[2] === 'FOUND').length}
           icon={Package}
           color="bg-blue-100 text-blue-700"
@@ -251,7 +263,7 @@ function OverviewPage({
                 className="flex items-center gap-4"
               >
                 <span className="w-24 text-xs font-medium">
-                  {status.name}
+                  {processingStatusLabel(status.name)}
                 </span>
 
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100">
@@ -362,6 +374,7 @@ export default function AdminPage() {
 
   const navigate = useNavigate()
   const { refreshUser } = useAuth()
+  const accountName = useAccountDisplayName()
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -550,16 +563,17 @@ export default function AdminPage() {
               </p>
             </div>
 
-            <span className="rounded-full bg-primary-light px-4 py-2 text-xs font-semibold text-primary">
-              Administrator
-            </span>
+            <div title={accountName} className="flex max-w-full items-center gap-2 rounded-full bg-primary-light px-4 py-2 text-xs font-semibold text-primary">
+              <span className="max-w-[180px] truncate">{accountName}</span>
+              <span className="shrink-0 font-medium">· Quản trị viên</span>
+            </div>
           </div>
 
           {/* Chỉ hiển thị cảnh báo tại các trang còn dùng mock */}
 
           {currentSection.id !== 'users' && (
             <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Dữ liệu thống kê minh họa — chưa kết nối API thống kê.
+              Số liệu minh họa, chưa phải thống kê thực tế.
             </div>
           )}
 
@@ -583,7 +597,7 @@ export default function AdminPage() {
             <ManagementPage
               key="reports"
               title="Quản lý bài đăng"
-              description="Theo dõi các bài LOST và FOUND."
+              description="Theo dõi các bài báo mất đồ và nhặt được đồ."
               columns={[
                 'Mã bài',
                 'Vật phẩm',
@@ -604,9 +618,9 @@ export default function AdminPage() {
               description="Theo dõi các cặp vật phẩm được đề xuất."
               columns={[
                 'Mã ghép cặp',
-                'Bài LOST',
-                'Bài FOUND',
-                'Similarity',
+                'Bài báo mất đồ',
+                'Bài nhặt được đồ',
+                'Mức độ tương đồng',
                 'Trạng thái',
               ]}
               rows={matches}
@@ -619,7 +633,7 @@ export default function AdminPage() {
             <ManagementPage
               key="processing"
               title="Tiến trình xử lý AI"
-              description="Theo dõi vòng đời xử lý dữ liệu."
+              description="Theo dõi tiến độ phân tích hình ảnh vật phẩm."
               columns={[
                 'Mã bài',
                 'Vật phẩm',

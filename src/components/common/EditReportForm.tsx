@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/api/apiError'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
@@ -94,9 +95,7 @@ export default function EditReportForm({
       })
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể cập nhật bài đăng.'
+        userErrorMessage(err, 'Không thể cập nhật bài đăng.')
       )
     }
   }

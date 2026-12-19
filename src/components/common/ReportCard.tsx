@@ -1,6 +1,7 @@
 
 import {
   Backpack,
+  KeyRound,
   Clock3,
   CreditCard,
   FileText,
@@ -16,6 +17,8 @@ import type {
 } from '../../types/report'
 
 import { Link } from 'react-router-dom'
+import MemberImage from './MemberImage'
+import { reportStatusLabel } from '../../utils/displayLabels'
 
 const categoryIcons = {
   'Điện tử': Smartphone,
@@ -23,6 +26,7 @@ const categoryIcons = {
   'Giấy tờ': FileText,
   'Balo & túi': Backpack,
   'Khác': Package,
+  'Chìa khóa': KeyRound,
 } satisfies Record<ReportCategory, typeof Package>
 
 const categoryColors: Record<ReportCategory, string> = {
@@ -31,6 +35,7 @@ const categoryColors: Record<ReportCategory, string> = {
   'Giấy tờ': 'bg-[#EAEFF6] text-[#45648B]',
   'Balo & túi': 'bg-[#E9EEE7] text-[#486C54]',
   'Khác': 'bg-[#E7F4EA] text-[#33734E]',
+  'Chìa khóa': 'bg-[#F1EDE3] text-[#876D44]',
 }
 
 interface ReportCardProps {
@@ -42,7 +47,8 @@ export default function ReportCard({
 }: ReportCardProps) {
   const Icon = categoryIcons[report.category]
   const isLost = report.type === 'LOST'
-  const isCompleted = report.status === 'COMPLETED'
+  const isCompleted = report.status === 'COMPLETED' || report.status === 'RESOLVED'
+  const isInactive = isCompleted || report.status === 'RESERVED' || report.status === 'CLOSED'
 
   return (
     <article className="group overflow-hidden rounded-xl border border-border bg-white transition hover:-translate-y-0.5 hover:shadow-md">
@@ -54,7 +60,7 @@ export default function ReportCard({
         }`}
       >
 
-        {report.imageUrl ? (
+        {report.source === 'member2' && report.imageIds?.[0] ? <MemberImage reportId={report.id} imageId={report.imageIds[0]} title={report.title} /> : report.imageUrl ? (
           <img
             src={report.imageUrl}
             alt={report.title}
@@ -84,18 +90,14 @@ export default function ReportCard({
 
         <span
           className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-            isCompleted
+            isInactive
               ? 'bg-primary-light text-primary'
               : isLost
               ? 'bg-red-50 text-red-700'
               : 'bg-emerald-50 text-emerald-800'
           }`}
         >
-          {isCompleted
-            ? 'COMPLETED · Đã trả đồ'
-            : isLost
-            ? 'LOST · Đang tìm'
-            : 'FOUND · Tìm chủ'}
+          {reportStatusLabel(report.status || 'OPEN', report.type)}
         </span>
 
         <h3 className="mt-2 line-clamp-2 text-base font-semibold">

@@ -1,3 +1,5 @@
+import { userErrorMessage } from '../../services/api/apiError'
+import { accountRoleLabel } from '../../utils/displayLabels'
 import {
   useState,
   useEffect,
@@ -88,9 +90,7 @@ export default function AdminUsersPanel() {
     } catch (err) {
 
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể tải danh sách người dùng.'
+        userErrorMessage(err, 'Không thể tải danh sách người dùng.')
       )
 
     } finally {
@@ -133,9 +133,7 @@ export default function AdminUsersPanel() {
     } catch (err) {
 
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể tạo tài khoản.'
+        userErrorMessage(err, 'Không thể tạo tài khoản.')
       )
 
     } finally {
@@ -189,9 +187,7 @@ export default function AdminUsersPanel() {
     } catch (err) {
 
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể cập nhật trạng thái tài khoản.'
+        userErrorMessage(err, 'Không thể cập nhật trạng thái tài khoản.')
       )
 
     } finally {
@@ -240,7 +236,7 @@ export default function AdminUsersPanel() {
           />
 
           <p className="text-sm text-text-secondary">
-            Tài khoản đã tải
+            Tài khoản đang hiển thị
           </p>
 
           <p className="mt-2 text-3xl font-bold">
@@ -393,7 +389,7 @@ export default function AdminUsersPanel() {
 
             <p className="text-sm text-text-secondary">
               Tài khoản mới có vai trò User.
-              Cognito sẽ gửi email mời thiết lập mật khẩu.
+              Người dùng sẽ nhận email hướng dẫn thiết lập mật khẩu.
             </p>
 
             <button
@@ -451,7 +447,7 @@ export default function AdminUsersPanel() {
       </div>
 
       <p className="text-sm text-text-secondary">
-        {filtered.length} kết quả trong danh sách đã tải
+        {filtered.length} tài khoản phù hợp trong danh sách hiện tại
       </p>
 
       {/* USER TABLE */}
@@ -504,7 +500,7 @@ export default function AdminUsersPanel() {
                         : 'bg-gray-100 text-gray-600'
                     }`}
                   >
-                    {user.role}
+                    {accountRoleLabel(user.role)}
                   </span>
 
                 </td>
@@ -524,7 +520,7 @@ export default function AdminUsersPanel() {
                       ? 'Đã khóa'
                       : user.status === 'FORCE_CHANGE_PASSWORD'
                         ? 'Chờ đổi mật khẩu'
-                        : 'Đang bật'}
+                        : 'Đang hoạt động'}
                   </span>
 
                 </td>

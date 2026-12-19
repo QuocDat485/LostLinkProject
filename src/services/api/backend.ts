@@ -6,7 +6,7 @@ import * as management from '../reportManagementService'
 import * as claims from '../claimService'
 import * as search from '../searchService'
 import * as matching from '../matchingService'
-import * as notifications from '../notificationService'
+import * as notifications from '../demoNotificationService'
 import * as messages from '../messageService'
 
 // Chuyển hàm đồng bộ thành hàm bất đồng bộ

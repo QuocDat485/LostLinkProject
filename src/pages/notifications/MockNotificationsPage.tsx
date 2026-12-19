@@ -34,6 +34,11 @@ const notificationConfig = {
     color: 'bg-purple-50 text-purple-700',
   },
 
+  MATCH_UPDATED: {
+    icon: Sparkles,
+    color: 'bg-purple-50 text-purple-700',
+  },
+
   CLAIM_RECEIVED: {
     icon: ShieldCheck,
     color: 'bg-blue-50 text-blue-700',

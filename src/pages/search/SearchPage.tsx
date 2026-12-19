@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/api/apiError'
 
 import { useEffect, useRef, useState } from 'react'
 
@@ -25,6 +26,8 @@ import {
   CheckCircle,
 } from 'lucide-react'
 
+import type { AISource } from '../../services/aiReportService'
+
 import AISearchResultCard
   from '../../components/common/AISearchResultCard'
 
@@ -41,7 +44,7 @@ import type {
 import {
   getSearchImage,
   clearSearchImage,
-} from '../../services/searchService'
+} from '../../services/aiSearchImage'
 
 
 // ================= CONFIGURATION =================
@@ -92,7 +95,7 @@ const reportTypes = [
 
 // ================= SEARCH PAGE =================
 
-export default function SearchPage() {
+export default function SearchPage({ source = 'MEM2' }: { source?: AISource }) {
 
   const [searchParams] = useSearchParams()
 
@@ -134,6 +137,7 @@ export default function SearchPage() {
     useState<number | null>(null)
 
   const requestId = useRef(0)
+  const requestController = useRef<AbortController | null>(null)
 
   const submitting = useRef(false)
 
@@ -153,6 +157,7 @@ export default function SearchPage() {
     return () => {
 
       requestId.current += 1
+      requestController.current?.abort()
 
     }
 
@@ -317,7 +322,7 @@ export default function SearchPage() {
     if (!canSearch) {
 
       setError(
-        'Vui lòng cung cấp đầy đủ dữ liệu tìm kiếm hợp lệ.'
+        'Vui lòng nhập mô tả hoặc chọn ảnh theo cách tìm kiếm đã chọn.'
       )
 
       return
@@ -325,6 +330,8 @@ export default function SearchPage() {
     }
 
     const currentRequest = ++requestId.current
+    const controller = new AbortController()
+    requestController.current = controller
 
     submitting.current = true
 
@@ -343,7 +350,9 @@ export default function SearchPage() {
 
         data = await searchAIText(
           query,
-          reportType
+          reportType,
+          source,
+          controller.signal,
         )
 
       }
@@ -355,7 +364,10 @@ export default function SearchPage() {
 
         data = await searchAIImage(
           image,
-          reportType
+          reportType,
+          undefined,
+          source,
+          controller.signal,
         )
 
       }
@@ -368,7 +380,9 @@ export default function SearchPage() {
         data = await searchAIImage(
           image,
           reportType,
-          query
+          query,
+          source,
+          controller.signal,
         )
 
       }
@@ -407,16 +421,13 @@ export default function SearchPage() {
         return
       }
 
-      console.error('AI Search failed:', err)
 
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể kết nối AI Search. Vui lòng thử lại.'
+        userErrorMessage(err, 'Chưa thể tìm kiếm vật phẩm. Vui lòng thử lại.')
       )
 
     } finally {
-
+      if (requestController.current === controller) requestController.current = null
       submitting.current = false
 
       if (currentRequest === requestId.current) {
@@ -486,7 +497,7 @@ export default function SearchPage() {
 
             <Sparkles size={16} />
 
-            MULTIMODAL SEARCH
+            TÌM KIẾM BẰNG AI
 
           </div>
 
@@ -498,8 +509,8 @@ export default function SearchPage() {
 
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-secondary">
 
-            Tìm lại vật phẩm bằng hình ảnh, văn bản
-            hoặc kết hợp cả hai với công nghệ AI đa phương thức.
+            Tìm vật phẩm bằng hình ảnh, mô tả
+            hoặc kết hợp cả hai để có kết quả phù hợp hơn.
 
           </p>
 
@@ -797,9 +808,7 @@ export default function SearchPage() {
 
                 <p className="text-xs leading-relaxed text-primary">
 
-                  AI sẽ phân tích hình ảnh và văn bản riêng biệt,
-                  sau đó kết hợp thứ hạng của hai phương thức
-                  để đề xuất các vật phẩm phù hợp.
+                  Khi có cả ảnh và mô tả, LostLink có thể tìm những vật phẩm gần giống với thông tin bạn cung cấp hơn.
 
                 </p>
 
@@ -935,13 +944,13 @@ export default function SearchPage() {
 
             <p className="text-xs font-semibold text-primary">
 
-              Powered by Amazon Bedrock & S3 Vectors
+              Lưu ý khi xem kết quả
 
             </p>
 
             <p className="mt-1 text-xs leading-relaxed text-text-secondary">
 
-              Kết quả được truy xuất từ hệ thống AI Lab trên AWS.
+              {source === 'MEM2' ? 'Kết quả tìm kiếm từ các bài đăng LostLink.' : 'Kết quả chỉ bao gồm các bài đăng thử nghiệm.'}
               AI chỉ đề xuất vật phẩm tương tự, không xác nhận quyền sở hữu.
 
             </p>
@@ -971,7 +980,7 @@ export default function SearchPage() {
 
               <span className="rounded-lg bg-primary-light px-3 py-1.5 text-xs font-medium text-primary">
 
-                Phản hồi: {latency} ms
+                Thời gian tìm kiếm: {(latency / 1000).toFixed(1)} giây
 
               </span>
 
@@ -1000,7 +1009,7 @@ export default function SearchPage() {
 
               <h3 className="mt-4 text-base font-semibold">
 
-                AI đang phân tích dữ liệu
+                Đang tìm vật phẩm phù hợp
 
               </h3>
 
@@ -1009,8 +1018,8 @@ export default function SearchPage() {
                 {mode === 'text'
                   ? 'Đang phân tích mô tả và tìm kiếm vật phẩm tương tự.'
                   : mode === 'image'
-                    ? 'Đang trích xuất đặc trưng hình ảnh và truy vấn vector.'
-                    : 'Đang phân tích hình ảnh, văn bản và hợp nhất kết quả.'
+                    ? 'Đang so sánh ảnh với các vật phẩm đã đăng.'
+                    : 'Đang tìm vật phẩm theo ảnh và mô tả của bạn.'
                 }
 
               </p>
@@ -1135,10 +1144,10 @@ export default function SearchPage() {
                 <span className="text-xs font-medium text-primary">
 
                   {mode === 'text'
-                    ? 'Text-to-Image'
+                    ? 'Tìm bằng mô tả'
                     : mode === 'image'
-                      ? 'Image-to-Image'
-                      : 'Combined Search'
+                      ? 'Tìm bằng ảnh'
+                      : 'Tìm bằng ảnh và mô tả'
                   }
 
                 </span>
@@ -1171,7 +1180,7 @@ export default function SearchPage() {
 
           <p className="text-xs text-text-secondary">
 
-            LostLink AI · Multimodal Search · Amazon Web Services
+            LostLink · Tìm lại đồ thất lạc
 
           </p>
 

@@ -18,6 +18,7 @@ interface ConversationListProps {
   conversations: Conversation[]
   selectedId?: string
   userId: string
+  backendPending?: boolean
 }
 
 function formatTime(value: string) {
@@ -34,6 +35,7 @@ export default function ConversationList({
   conversations,
   selectedId,
   userId,
+  backendPending = false,
 }: ConversationListProps) {
   const [query, setQuery] = useState('')
 
@@ -58,7 +60,7 @@ export default function ConversationList({
         </h2>
 
         <p className="mt-1 text-xs text-text-secondary">
-          {conversations.length} cuộc trò chuyện
+          {backendPending ? 'Chưa khả dụng' : `${conversations.length} cuộc trò chuyện`}
         </p>
 
         <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-background px-3">
@@ -70,6 +72,7 @@ export default function ConversationList({
 
           <input
             type="search"
+            disabled={backendPending}
             value={query}
             aria-label="Tìm cuộc trò chuyện"
             onChange={(e) =>
@@ -204,7 +207,7 @@ export default function ConversationList({
 
             <p className="mt-3 text-sm font-medium">
 
-              {conversations.length === 0
+              {backendPending ? 'Chưa thể xem cuộc trò chuyện' : conversations.length === 0
                 ? 'Chưa có cuộc trò chuyện'
                 : 'Không tìm thấy kết quả'}
 

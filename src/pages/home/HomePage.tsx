@@ -22,8 +22,11 @@ import {
 
 import ReportCard from '../../components/common/ReportCard'
 
-import { getReports } from '../../services/reportService'
-import { setSearchImage } from '../../services/searchService'
+import { useMemberReports } from '../../hooks/useMember'
+import ErrorState from '../../components/common/ErrorState'
+import LoadingState from '../../components/common/LoadingState'
+import { useAuth } from '../../context/auth-context'
+import { setSearchImage } from '../../services/aiSearchImage'
 import { matchesSearch } from '../../utils/search'
 
 import type {
@@ -48,13 +51,14 @@ const filters = [
 const ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
   'image/png',
-  'image/webp',
 ]
 
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+const MAX_IMAGE_SIZE = 3 * 1024 * 1024
 
 export default function HomePage() {
   const navigate = useNavigate()
+  const feed = useMemberReports()
+  const { isAuthenticated } = useAuth()
 
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -74,7 +78,7 @@ export default function HomePage() {
 
   // ================= FILTER REPORTS =================
 
-  const filteredReports = getReports().filter((report) => {
+  const filteredReports = feed.data.filter((report) => {
     const searchMatched = matchesSearch(searchQuery, [
       report.title,
       report.description,
@@ -84,7 +88,8 @@ export default function HomePage() {
 
     const categoryMatched =
       selectedCategory === 'ALL' ||
-      report.category === selectedCategory
+      report.category === selectedCategory ||
+      (selectedCategory === 'Khác' && report.category === 'Chìa khóa')
 
     const typeMatched =
       selectedType === 'ALL' ||
@@ -153,14 +158,14 @@ export default function HomePage() {
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
       setImageError(
-        'Chỉ hỗ trợ hình ảnh JPG, PNG và WebP.'
+        'Chỉ hỗ trợ hình ảnh JPG và PNG.'
       )
       return
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
       setImageError(
-        'Dung lượng hình ảnh không được vượt quá 5 MB.'
+        'Dung lượng hình ảnh không được vượt quá 3 MB.'
       )
       return
     }
@@ -210,7 +215,7 @@ export default function HomePage() {
               <div className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 text-xs font-semibold tracking-wide text-primary">
                 <Sparkles size={14} />
 
-                AI-POWERED LOST & FOUND
+                TÌM ĐỒ THẤT LẠC
               </div>
 
               <h1 className="mt-4 text-3xl font-bold leading-tight tracking-tight text-text-primary sm:text-4xl">
@@ -223,9 +228,9 @@ export default function HomePage() {
               </h1>
 
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-text-secondary">
-                Kết nối người mất đồ và người nhặt được
-                đồ trong trường đại học bằng công nghệ
-                AI thông minh.
+                Kết nối người mất đồ với người nhặt được
+                đồ trong trường đại học, giúp vật phẩm
+                trở về đúng chủ sở hữu.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-3">
@@ -276,7 +281,7 @@ export default function HomePage() {
 
                 <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-green-200">
                   <Sparkles size={16} />
-                  SMART SEARCH
+                  TÌM VẬT PHẨM TƯƠNG TỰ
                 </div>
 
                 <h2 className="mt-2 text-2xl font-bold">
@@ -323,11 +328,11 @@ export default function HomePage() {
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-primary-dark transition hover:bg-primary-light"
                 >
                   <ImagePlus size={17} />
-                  Chọn hình ảnh tham chiếu
+                  Chọn ảnh vật phẩm
                 </button>
 
                 <p className="mt-2 text-center text-xs text-green-200">
-                  JPG, PNG, WebP · Tối đa 5 MB
+                  JPG, PNG · Tối đa 3 MB
                 </p>
 
               </div>
@@ -363,7 +368,7 @@ export default function HomePage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png"
               onChange={handleImageChange}
               className="hidden"
             />
@@ -560,7 +565,7 @@ export default function HomePage() {
                   {filteredReports.length}
                 </span>
 
-                {' '}vật phẩm
+                {' '}vật phẩm đang hiển thị
               </p>
 
             </div>
@@ -641,7 +646,10 @@ export default function HomePage() {
 
           {/* ================= REPORTS GRID ================= */}
 
-          {filteredReports.length > 0 ? (
+          {!isAuthenticated && <Link to="/login" className="text-primary underline">Đăng nhập để xem bài đăng</Link>}
+          {isAuthenticated && feed.isPending && <LoadingState />}
+          {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
+          {(!isAuthenticated || feed.isPending || feed.isError) && !filteredReports.length ? null : filteredReports.length > 0 ? (
 
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 
@@ -686,6 +694,8 @@ export default function HomePage() {
           )}
 
         </section>
+
+        {feed.hasNextPage && <div className="mt-5 text-center"><button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()} className="rounded-lg border border-border bg-white px-5 py-2.5 text-sm font-semibold text-primary hover:bg-primary-light disabled:opacity-50">Tải thêm bài đăng</button></div>}
 
         {/* ================= CALL TO ACTION ================= */}
 

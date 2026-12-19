@@ -22,7 +22,7 @@ async function loadService(file) {
 const services = fileURLToPath(new URL('../src/services/', import.meta.url))
 const reports = await import(await loadService(path.join(services, 'reportService.ts')))
 const matching = await import(await loadService(path.join(services, 'matchingService.ts')))
-const notifications = await import(await loadService(path.join(services, 'notificationService.ts')))
+const notifications = await import(await loadService(path.join(services, 'demoNotificationService.ts')))
 const claims = await import(await loadService(path.join(services, 'claimService.ts')))
 
 function createReport(ownerId, type = 'FOUND', location = 'Test campus') {

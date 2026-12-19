@@ -1,5 +1,9 @@
+import { userErrorMessage } from '../../services/api/apiError'
 
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../../context/auth-context'
+import MemberImage from '../../components/common/MemberImage'
 
 import {
   Sparkles,
@@ -10,31 +14,12 @@ import {
   ArrowLeftRight,
 } from 'lucide-react'
 
-import { aiClient } from '../../services/api/aiClient'
-
-import MockMatchesPage from './MockMatchesPage'
-
-interface MatchReport {
-  report_id: string
-  title: string
-  report_type: string
-  category: string
-  location: string
-  caption: string
-}
-
-interface AIMatch {
-  match_id: string
-  status: string
-  lost_report: MatchReport
-  found_report: MatchReport
-  image_similarity: number | null
-  text_similarity: number | null
-  matching_score: number | null
-  location_score: number | null
-  time_score: number | null
-  final_score: number
-}
+import { aiReports, aiMatchKey } from '../../services/aiReportService'
+import type { AISource } from '../../services/aiReportService'
+import { loadMatches } from '../../services/aiMatches'
+import type { MatchReport } from '../../services/aiMatches'
+import { memberService } from '../../services/memberService'
+import { matchStatusLabel } from '../../utils/displayLabels'
 
 function ScoreRow({
   label,
@@ -81,13 +66,14 @@ function ReportItem({
   report: MatchReport
 }) {
 
-  const found = report.report_type === 'FOUND'
+  const member = report.member
+  const found = (member?.type || report.report_type) === 'FOUND'
 
   return (
     <div className="min-w-0 rounded-xl border border-border p-4">
 
-      <div className="flex h-24 items-center justify-center rounded-lg bg-primary-light">
-        <Package size={36} className="text-primary" />
+      <div className="flex h-24 items-center justify-center overflow-hidden rounded-lg bg-primary-light">
+        {member?.imageIds?.[0] ? <MemberImage reportId={member.reportId} imageId={member.imageIds[0]} title={member.title} /> : <Package size={36} className="text-primary" />}
       </div>
 
       <span className={`mt-3 inline-block rounded-full px-2 py-1 text-xs font-semibold ${
@@ -99,85 +85,39 @@ function ReportItem({
       </span>
 
       <h3 className="mt-2 break-words font-semibold">
-        {report.title || report.report_id}
+        {member?.title || report.title || 'Vật phẩm chưa có tên'}
       </h3>
 
       <p className="mt-2 flex items-center gap-1 text-xs text-text-secondary">
         <MapPin size={14} />
-        {report.location || 'Chưa có vị trí'}
+        {member?.location || report.location || 'Chưa có vị trí'}
       </p>
 
       <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-        {report.caption}
+        {member?.description || report.caption}
       </p>
 
+      {member?.occurredAt && <p className="mt-2 text-xs text-text-secondary">{new Date(member.occurredAt).toLocaleString('vi-VN')}</p>}
       <p className="mt-2 break-all text-xs text-text-secondary">
-        {report.report_id}
+        Mã bài đăng: {member?.reportId || report.report_id}
       </p>
+      {member && <Link to={'/reports/' + encodeURIComponent(member.reportId)} className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">Xem chi tiết</Link>}
 
     </div>
   )
 }
 
-function LiveMatches() {
-
-  const [matches, setMatches] =
-    useState<AIMatch[]>([])
-
-  const [loading, setLoading] = useState(true)
-
-  const [error, setError] = useState('')
-
-  const [refresh, setRefresh] = useState(0)
-
-  useEffect(() => {
-
-    const controller = new AbortController()
-
-    async function loadMatches() {
-
-      setLoading(true)
-      setError('')
-      setMatches([])
-
-      try {
-
-        const response = await aiClient.get(
-          '/ui/matches',
-          { signal: controller.signal }
-        )
-
-        if (!Array.isArray(response.data?.matches)) {
-          throw new Error('Dữ liệu Matching không hợp lệ.')
-        }
-
-        if (!controller.signal.aborted) {
-          setMatches(response.data.matches)
-        }
-
-      } catch (err) {
-
-        if (controller.signal.aborted) return
-
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Không thể tải kết quả Matching.'
-        )
-
-      } finally {
-
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      }
-    }
-
-    void loadMatches()
-
-    return () => controller.abort()
-
-  }, [refresh])
+function LiveMatches({ source }: { source: AISource }) {
+  const { user } = useAuth()
+  const userId = user?.userId || ''
+  const query = useQuery({
+    queryKey: [...aiMatchKey, source, userId],
+    queryFn: ({ signal }) => loadMatches(aiReports.matches, memberService.detail, source, userId, signal),
+    enabled: !!userId,
+  })
+  const matches = query.data || []
+  const loading = query.isPending
+  const error = query.error ? userErrorMessage(query.error, 'Chưa thể tải danh sách đề xuất. Vui lòng thử lại.') : ''
 
   return (
 
@@ -187,7 +127,7 @@ function LiveMatches() {
 
         <div className="flex items-center gap-2 text-xs font-semibold text-primary">
           <Sparkles size={16} />
-          AUTOMATIC MATCHING
+          GỢI Ý VẬT PHẨM
         </div>
 
         <h1 className="mt-3 text-3xl font-bold">
@@ -205,7 +145,7 @@ function LiveMatches() {
 
         <div>
           <h2 className="font-bold">
-            Kết quả đối sánh
+            Vật phẩm được đề xuất
           </h2>
 
           <p className="mt-1 text-xs text-text-secondary">
@@ -217,13 +157,13 @@ function LiveMatches() {
 
         <button
           type="button"
-          disabled={loading}
-          onClick={() => setRefresh(value => value + 1)}
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
           className="flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium disabled:opacity-50"
         >
           <RefreshCw
             size={16}
-            className={loading ? 'animate-spin' : ''}
+            className={query.isFetching ? 'animate-spin' : ''}
           />
           Làm mới
         </button>
@@ -269,12 +209,12 @@ function LiveMatches() {
 
                 <span className="flex items-center gap-1 rounded-full bg-primary-light px-3 py-1 text-xs font-semibold text-primary">
                   <Sparkles size={14} />
-                  AI đề xuất
+                  {matchStatusLabel(match.status)}
                 </span>
 
                 <div className="text-right">
                   <p className="text-xs text-text-secondary">
-                    Final Score
+                    Mức độ phù hợp tổng thể
                   </p>
 
                   <p className="text-2xl font-bold text-primary">
@@ -300,34 +240,34 @@ function LiveMatches() {
               <div className="space-y-3 rounded-xl bg-background p-4">
 
                 <h3 className="text-sm font-semibold">
-                  Chi tiết đối sánh
+                  Các điểm tương đồng
                 </h3>
 
+                <ScoreRow label="Mức độ tương đồng chung" value={match.matching_score} />
                 <ScoreRow
-                  label="Image similarity"
+                  label="Hình ảnh"
                   value={match.image_similarity}
                 />
 
                 <ScoreRow
-                  label="Text similarity"
+                  label="Mô tả"
                   value={match.text_similarity}
                 />
 
                 <ScoreRow
-                  label="Location score"
+                  label="Khu vực"
                   value={match.location_score}
                 />
 
                 <ScoreRow
-                  label="Time score"
+                  label="Thời gian"
                   value={match.time_score}
                 />
 
               </div>
 
               <p className="text-xs leading-relaxed text-text-secondary">
-                Đây là ứng viên do AI đề xuất,
-                chưa xác nhận hai vật phẩm là cùng một món đồ.
+                Hãy kiểm tra thông tin vật phẩm trước khi gửi yêu cầu nhận đồ. Kết quả trên chỉ là gợi ý từ AI.
               </p>
 
             </article>
@@ -339,7 +279,7 @@ function LiveMatches() {
       )}
 
       <p className="mt-6 text-center text-xs text-text-secondary">
-        Dữ liệu AI Lab thật · Amazon DynamoDB
+        {source === 'MEM2' ? 'LostLink · Đề xuất vật phẩm' : 'LostLink · Đề xuất thử nghiệm'}
       </p>
 
     </main>
@@ -347,49 +287,6 @@ function LiveMatches() {
   )
 }
 
-export default function MatchesPage() {
-
-  const [source, setSource] =
-    useState<'live' | 'mock'>('live')
-
-  return (
-
-    <>
-
-      <div className="mx-auto flex max-w-6xl gap-2 px-4 pt-4">
-
-        <button
-          type="button"
-          onClick={() => setSource('live')}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
-            source === 'live'
-              ? 'bg-primary text-white'
-              : 'border border-border'
-          }`}
-        >
-          AI Matching
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSource('mock')}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
-            source === 'mock'
-              ? 'bg-primary text-white'
-              : 'border border-border'
-          }`}
-        >
-          Dữ liệu mẫu
-        </button>
-
-      </div>
-
-      {source === 'live'
-        ? <LiveMatches />
-        : <MockMatchesPage />
-      }
-
-    </>
-
-  )
+export default function MatchesPage({ source = 'MEM2' }: { source?: AISource }) {
+  return <LiveMatches source={source} />
 }

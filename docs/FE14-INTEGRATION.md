@@ -1,3 +1,5 @@
+> Historical FE14 notes. Current architecture and validation: [Dual backend integration](DUAL-BACKEND-INTEGRATION.md).
+
 # FE14 — Integration foundation
 
 The app remains in mock mode (`VITE_USE_MOCK=true`). Business API endpoints,

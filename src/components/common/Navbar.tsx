@@ -5,7 +5,6 @@ import { signOut } from 'aws-amplify/auth'
 
 import {
   Search,
-  MessageCircle,
   UserRound,
   LogOut,
   LoaderCircle,
@@ -13,9 +12,11 @@ import {
 
 import { useAuth } from '../../context/auth-context'
 import NotificationBell from './NotificationBell'
+import { useAccountDisplayName } from '../../hooks/useAccountDisplayName'
 
 export default function Navbar() {
   const { isAuthenticated, isLoading } = useAuth()
+  const accountName = useAccountDisplayName()
   const navigate = useNavigate()
 
   const [loggingOut, setLoggingOut] = useState(false)
@@ -122,27 +123,13 @@ export default function Navbar() {
           ) : isAuthenticated ? (
 
             <>
-              <NavLink
-                to="/messages"
-                title="Tin nhắn"
-                aria-label="Tin nhắn"
-                className={({ isActive }) =>
-                  `flex h-9 w-9 items-center justify-center rounded-lg border transition ${
-                    isActive
-                      ? 'border-primary/30 bg-primary-light text-primary'
-                      : 'border-border bg-white text-text-secondary hover:bg-primary-light hover:text-primary'
-                  }`
-                }
-              >
-                <MessageCircle size={19} />
-              </NavLink>
               <NotificationBell />
-              <div className="flex items-center gap-2 rounded-xl bg-primary-light px-3 py-2 text-primary-dark">
+              <div title={accountName} className="flex min-w-0 items-center gap-2 rounded-xl bg-primary-light px-3 py-2 text-primary-dark">
 
-                <UserRound size={19} />
+                <UserRound size={19} className="shrink-0" aria-hidden="true" />
 
-                <span className="hidden text-sm font-medium sm:inline">
-                  Tài khoản
+                <span className="max-w-[100px] truncate text-sm font-medium sm:max-w-[150px]">
+                  {accountName}
                 </span>
 
               </div>

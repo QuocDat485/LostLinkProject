@@ -1,3 +1,4 @@
+import { env } from '../../config/env'
 import { ApiError } from './apiError'
 
 export type ConnectionStatus =
@@ -54,7 +55,7 @@ export class WebSocketClient {
     }
 
     const configuredUrl =
-      import.meta.env.VITE_WS_URL?.trim()
+      env.wsUrl
 
     if (!configuredUrl) {
       throw new ApiError(

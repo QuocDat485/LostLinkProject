@@ -2,7 +2,7 @@ import { Outlet } from 'react-router-dom'
 
 import Navbar from '../components/common/Navbar'
 
-import DemoBanner from '../components/common/DemoBanner'
+
 
 import RealtimeNotifications from '../components/common/RealtimeNotifications'
 
@@ -14,7 +14,7 @@ export default function MainLayout() {
 
       <RealtimeNotifications />
 
-      <DemoBanner />
+
 
       <Navbar />
 

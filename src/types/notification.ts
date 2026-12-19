@@ -1,5 +1,6 @@
 export type NotificationType =
   | 'MATCH_FOUND'
+  | 'MATCH_UPDATED'
   | 'CLAIM_RECEIVED'
   | 'CLAIM_APPROVED'
   | 'CLAIM_REJECTED'

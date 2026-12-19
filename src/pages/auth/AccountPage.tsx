@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/api/apiError'
 
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -75,7 +76,7 @@ export default function AccountPage({ mode }: Props) {
             setPassword('')
             setConfirmPassword('')
           } else {
-            throw new Error('Cognito yêu cầu bước đăng ký bổ sung.')
+            throw new Error('Tài khoản cần được xác minh thêm trước khi hoàn tất đăng ký.')
           }
         } else {
           const result = await confirmSignUp({
@@ -114,9 +115,7 @@ export default function AccountPage({ mode }: Props) {
       }
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Đã xảy ra lỗi. Vui lòng thử lại.'
+        userErrorMessage(err, 'Đã xảy ra lỗi. Vui lòng thử lại.')
       )
     } finally {
       setLoading(false)
@@ -142,9 +141,7 @@ export default function AccountPage({ mode }: Props) {
       setMessage('Đã yêu cầu gửi lại mã xác minh.')
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể gửi lại mã.'
+        userErrorMessage(err, 'Không thể gửi lại mã.')
       )
     } finally {
       setLoading(false)

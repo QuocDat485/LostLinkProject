@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 
 import ReportCard from '../../components/common/ReportCard'
-import { useReports } from '../../hooks/useBackend'
+import { useMemberFeed, memberCard } from '../../hooks/useMember'
 import LoadingState from '../../components/common/LoadingState'
 import ErrorState from '../../components/common/ErrorState'
 import { matchesSearch } from '../../utils/search'
@@ -35,6 +35,7 @@ const categories: ReportCategory[] = [
   'Giấy tờ',
   'Balo & túi',
   'Khác',
+  'Chìa khóa',
 ]
 
 type SortType = 'newest' | 'oldest' | 'name'
@@ -55,10 +56,11 @@ export default function ReportListPage({
     useState<SortType>('newest')
 
   // Lấy các bài đăng theo loại LOST hoặc FOUND
-  const { data: allReports = [], isPending, isError, error, refetch } = useReports()
-  const reports = allReports.filter(report => report.type === type)
+  const feed = useMemberFeed(type)
+  const { isPending, isError, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = feed
+  const reports = [...new Map(feed.data?.pages.flatMap(page => page.items).map(item => [item.reportId, item]) || []).values()].map(memberCard)
 
-  // Lấy danh sách khu vực từ mock data
+  // Danh sách khu vực từ các trang Member 2 đã tải
   const locations = [
     ...new Set(
       reports.map((report) => report.location)
@@ -427,6 +429,8 @@ export default function ReportListPage({
           )}
 
         </section>
+        <p className="mt-4 text-xs text-text-muted">Kết quả dựa trên các bài đăng đang hiển thị.</p>
+        {hasNextPage && <div className="mt-4 text-center"><button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()} className="rounded-lg border border-border bg-white px-5 py-2.5 text-sm font-semibold text-primary hover:bg-primary-light disabled:opacity-50">Tải thêm bài đăng</button></div>}
       </div>
     </main>
   )

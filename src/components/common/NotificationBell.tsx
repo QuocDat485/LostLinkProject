@@ -26,8 +26,8 @@ export default function NotificationBell() {
   return (
     <Link
       to="/notifications"
-      aria-label={`Thông báo, ${unreadCount} chưa đọc`}
-      title="Thông báo"
+      aria-label={`Đề xuất mới: ${unreadCount}. Xem thông báo và hoạt động`}
+      title="Thông báo và hoạt động"
       className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-white text-primary transition hover:bg-primary-light"
     >
 

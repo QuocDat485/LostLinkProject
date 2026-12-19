@@ -1,12 +1,15 @@
 import type { AxiosInstance, AxiosResponse } from 'axios'
 import type { Notification, NotificationPage } from '../types/notification'
 
-// Synchronous Member 2 adapter. Its in-memory data never enters the API feed.
-export * from './demoNotificationService'
+// This persistent feed belongs exclusively to AI. Member 2 uses memberService.
 
 export function notificationPath(link: string) {
-  const allowed = /^\/(matches|claims|messages|my-reports|reports\/[\w-]+|handover\/[\w-]+|messages\/[\w-]+)$/
-  return allowed.test(link) ? link : null
+  // AI events must never navigate to a Member 2 report with the same ID.
+  if (link === '/matches' || link === '/ai-lab/matches') return '/matches'
+  if (link === '/my-reports') return '/ai-lab/reports'
+  if (/^\/reports\/[\w-]+$/.test(link)) return '/ai-lab/reports'
+  if (/^\/ai-lab\/(matches|reports|notifications)$/.test(link)) return link
+  return null
 }
 
 const endpoint = '/ui/notifications'
@@ -138,8 +141,9 @@ function createHistory(userId: string, client: AxiosInstance) {
       busy = false
       if (!signal.aborted) {
         state = { ...state, loading: false }
-        if (queued && (!state.error || action === 'refresh')) {
+        if (queued) {
           queued = false
+          publish()
           void refresh()
         } else {
           queued = false
@@ -173,12 +177,13 @@ function createHistory(userId: string, client: AxiosInstance) {
       return row.isRead || run('one', id)
     },
     onEvent(event: unknown) {
-      if (signal.aborted || !event || typeof event !== 'object') return
+      if (signal.aborted || !event || typeof event !== 'object') return false
       const { type, event_id: id } = event as Record<string, unknown>
-      if (type !== 'MATCH_UPDATED' || typeof id !== 'string' || !id || events.has(id)) return
+      if (type !== 'MATCH_UPDATED' || typeof id !== 'string' || !id || events.has(id)) return false
       events.add(id)
       if (events.size > 1000) events.delete(events.values().next().value!)
       invalidate()
+      return true
     },
     stop() {
       controller.abort()

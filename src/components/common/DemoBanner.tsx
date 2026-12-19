@@ -12,12 +12,12 @@ export default function DemoBanner() {
         <FlaskConical size={15} />
 
         <span className="font-semibold">
-          DEMO MODE
+          Chế độ thử nghiệm
         </span>
 
         <span>
           Dữ liệu nghiệp vụ thử nghiệm,
-          chưa kết nối Backend.
+          dữ liệu chỉ dùng để minh họa.
         </span>
 
       </div>

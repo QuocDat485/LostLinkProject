@@ -6,6 +6,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   'Giấy tờ',
   'Balo & túi',
   'Khác',
+  'Chìa khóa',
 ]
 
 export const CAMPUS_LOCATIONS = [

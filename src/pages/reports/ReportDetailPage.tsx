@@ -1,7 +1,9 @@
+import { useState } from 'react'
 
 import {
   Link,
   useParams,
+  useSearchParams,
 } from 'react-router-dom'
 
 import {
@@ -15,25 +17,22 @@ import {
   Backpack,
   CreditCard,
   FileText,
+  KeyRound,
   ShieldCheck,
   SearchX,
   UserRound,
-  Lock,
   ArrowRight,
-  CircleCheck,
 } from 'lucide-react'
 
 import { useAuth } from '../../context/auth-context'
 
-import {
-  hasActiveClaim,
-  hasApprovedClaim,
-} from '../../services/claimService'
-
-import {
-  getReportById,
-  getReports,
-} from '../../services/reportService'
+import { useMemberDetail, useMemberReports, memberCard } from '../../hooks/useMember'
+import MemberImage from '../../components/common/MemberImage'
+import CloseReportAction from '../../components/common/CloseReportAction'
+import { reportStatusLabel } from '../../utils/displayLabels'
+import LoadingState from '../../components/common/LoadingState'
+import ErrorState from '../../components/common/ErrorState'
+import { MemberReportForm } from './CreateReportPage'
 
 import ReportCard from '../../components/common/ReportCard'
 
@@ -47,6 +46,7 @@ const categoryIcons = {
   'Giấy tờ': FileText,
   'Balo & túi': Backpack,
   'Khác': Package,
+  'Chìa khóa': KeyRound,
 } satisfies Record<ReportCategory, typeof Package>
 
 function formatDate(date?: string) {
@@ -66,13 +66,17 @@ export default function ReportDetailPage() {
 
   const {
     user,
-    isAuthenticated,
-    isLoading,
   } = useAuth()
 
-  const report = id
-    ? getReportById(id)
-    : undefined
+  const detail = useMemberDetail(id || '')
+  const feed = useMemberReports()
+  const [params] = useSearchParams()
+  const [editing, setEditing] = useState(() => params.get('edit') === '1')
+  const [selectedImage, setSelectedImage] = useState(0)
+  const memberReport = detail.data
+  const report = memberReport ? memberCard(memberReport) : undefined
+  if (detail.isPending) return <main className="mx-auto max-w-6xl px-4 py-6"><LoadingState /></main>
+  if (detail.isError) return <main className="mx-auto max-w-6xl px-4 py-6"><ErrorState error={detail.error} onRetry={() => void detail.refetch()} /></main>
 
   // ================= REPORT NOT FOUND =================
 
@@ -91,8 +95,7 @@ export default function ReportDetailPage() {
           </h1>
 
           <p className="mt-2 text-sm text-text-secondary">
-            Bài đăng không tồn tại hoặc dữ liệu
-            thử nghiệm đã bị xóa.
+            Bài đăng không tồn tại hoặc đã bị xóa.
           </p>
 
           <Link
@@ -111,20 +114,10 @@ export default function ReportDetailPage() {
   // ================= REPORT STATUS =================
 
   const isLost = report.type === 'LOST'
-  const isCompleted = report.status === 'COMPLETED'
 
   const isOwner =
     !!user &&
     report.ownerId === user.userId
-
-  // Kiểm tra người dùng đã gửi Claim hay chưa
-  const alreadyClaimed =
-    !!user &&
-    hasActiveClaim(report.id, user.userId)
-
-  // Kiểm tra vật phẩm đã có Claim được duyệt
-  const alreadyApproved =
-    hasApprovedClaim(report.id)
 
   const Icon = categoryIcons[report.category]
 
@@ -134,7 +127,7 @@ export default function ReportDetailPage() {
 
   // ================= RELATED REPORTS =================
 
-  const relatedReports = getReports()
+  const relatedReports = feed.data
     .filter((item) => item.id !== report.id)
     .sort((a, b) => {
       const scoreA =
@@ -178,21 +171,13 @@ export default function ReportDetailPage() {
 
   // ================= ACTION DESCRIPTION =================
 
-  const actionDescription = isLoading
-    ? 'Đang kiểm tra trạng thái đăng nhập.'
-    : isCompleted
-      ? 'Quá trình bàn giao vật phẩm đã hoàn tất.'
-    : isOwner
-      ? 'Bạn đang xem bài đăng của mình.'
-      : isLost
-        ? 'Chức năng liên hệ về vật phẩm sẽ được hoàn thiện sau.'
-        : !isAuthenticated
-          ? 'Đăng nhập để gửi hoặc theo dõi yêu cầu nhận đồ.'
-          : alreadyClaimed
-            ? 'Bạn đã gửi yêu cầu. Hãy theo dõi kết quả xét duyệt.'
-            : alreadyApproved
-              ? 'Vật phẩm đã có người được chấp thuận nhận lại.'
-              : 'Bạn cần xác minh quyền sở hữu trước khi nhận lại vật phẩm.'
+  const canClaim = !!user && !!report.ownerId && !isOwner && report.type === 'FOUND' && report.status === 'OPEN'
+  const actionDescription = isOwner
+    ? 'Bạn đang xem bài đăng của mình.'
+    : canClaim ? 'Gửi thông tin xác minh quyền sở hữu cho người đăng.' : isLost ? 'Nếu nhặt được vật phẩm tương tự, hãy đăng bài nhặt được đồ.' : 'Bài đăng hiện không nhận thêm yêu cầu.'
+  const imageIds = memberReport?.imageIds || []
+  const imageId = imageIds[Math.min(selectedImage, Math.max(0, imageIds.length - 1))]
+
 
   return (
     <main className="bg-background">
@@ -249,14 +234,8 @@ export default function ReportDetailPage() {
 
             <div className="relative flex aspect-[4/3] max-h-80 items-center justify-center overflow-hidden rounded-lg bg-primary-light">
 
-              {report.imageUrl ? (
-
-                <img
-                  src={report.imageUrl}
-                  alt={report.title}
-                  className="h-full w-full object-contain"
-                />
-
+              {imageId ? (
+                <MemberImage key={imageId} reportId={report.id} imageId={imageId} title={report.title} />
               ) : (
 
                 <div className="flex flex-col items-center gap-3 text-primary">
@@ -286,12 +265,13 @@ export default function ReportDetailPage() {
 
             <p className="mt-3 text-center text-xs text-text-muted">
 
-              {report.imageUrl
+              {imageId
                 ? 'Hình ảnh do người đăng cung cấp'
                 : 'Vật phẩm chưa có hình ảnh thực tế'}
 
             </p>
 
+            {imageIds.length > 1 && <div className="mt-3 flex gap-2 overflow-x-auto">{imageIds.map((item, index) => <button key={item} type="button" aria-label={`Xem ảnh ${index + 1}`} aria-pressed={index === selectedImage} onClick={() => setSelectedImage(index)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-xs text-primary aria-pressed:border-primary aria-pressed:bg-primary-light">{index + 1}</button>)}</div>}
           </section>
 
           {/* ================= INFORMATION PANEL ================= */}
@@ -310,13 +290,7 @@ export default function ReportDetailPage() {
                 }`}
               >
 
-                {isCompleted
-                  ? 'COMPLETED · Đã bàn giao'
-                  : isLost
-                  ? 'LOST · Đang tìm'
-                  : alreadyApproved
-                    ? 'FOUND · Đã xác minh chủ sở hữu'
-                    : 'FOUND · Đang tìm chủ'}
+                {reportStatusLabel(report.status, report.type)}
 
               </span>
 
@@ -324,18 +298,6 @@ export default function ReportDetailPage() {
 
                 <span className="rounded-full bg-primary-light px-3 py-1.5 text-xs font-medium text-primary">
                   Bài đăng của bạn
-                </span>
-
-              )}
-
-              {!isLost && alreadyApproved && !isCompleted && (
-
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-
-                  <CircleCheck size={13} />
-
-                  Claim Approved
-
                 </span>
 
               )}
@@ -408,159 +370,22 @@ export default function ReportDetailPage() {
 
             </div>
 
-{isCompleted && (
-
-  <div className="mt-4 flex items-start gap-3 rounded-lg border border-primary/20 bg-primary-light p-3">
-
-    <CircleCheck
-      size={21}
-      className="shrink-0 text-primary"
-    />
-
-    <div>
-
-      <h3 className="text-sm font-semibold text-primary-dark">
-        Vật phẩm đã được bàn giao
-      </h3>
-
-      <p className="mt-1 text-xs text-text-secondary">
-        Người nhặt và người nhận đã xác nhận
-        hoàn tất bàn giao vật phẩm.
-      </p>
-
-    </div>
-
-  </div>
-
-)}
-
             {/* ================= ACTIONS ================= */}
 
             <div className="mt-5 border-t border-border pt-4">
 
-              {/* Checking Authentication */}
-
-              {isLoading ? (
-
-                <p className="text-center text-sm text-text-secondary">
-                  Đang kiểm tra tài khoản...
-                </p>
-
-              /* Owner of Report */
-
-              ) : isOwner ? (
-
+              {isOwner ? (
                 <div className="space-y-2">
-
-                  <Link
-                    to="/my-reports"
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark"
-                  >
-
-                    <UserRound size={17} />
-
-                    Quản lý bài đăng của tôi
-
-                  </Link>
-
-                  {!isLost && (
-
-                    <Link
-                      to="/claims"
-                      className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary-light px-4 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary/15"
-                    >
-
-                      <ShieldCheck size={17} />
-
-                      Xét duyệt yêu cầu nhận đồ
-
-                    </Link>
-
-                  )}
-
+                  {report.status === 'OPEN' && <button type="button" onClick={() => setEditing(value => !value)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark"><UserRound size={17} />{editing ? 'Hủy chỉnh sửa' : 'Chỉnh sửa bài đăng'}</button>}
+                  {memberReport && <CloseReportAction report={memberReport} initiallyOpen={params.get('close') === '1'} />}
+                  {!isLost && <Link to="/claims?tab=received" className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary-light"><ShieldCheck size={17} />Xem yêu cầu nhận đồ</Link>}
+                  <Link to="/my-reports" className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary-light px-4 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary/15"><UserRound size={17} />Quản lý bài đăng của tôi</Link>
                 </div>
-
-              /* Guest User */
-
-              ) : !isAuthenticated ? (
-
-                <Link
-                  to="/login"
-                  state={{
-                    from: `/reports/${report.id}`,
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark"
-                >
-
-                  <Lock size={17} />
-
-                  Đăng nhập để tiếp tục
-
-                </Link>
-
-              /* LOST Report */
-
-              ) : isLost ? (
-
-                <button
-                  type="button"
-                  disabled
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white opacity-50"
-                >
-
-                  <ShieldCheck size={18} />
-
-                  Tôi đã tìm thấy vật phẩm
-
-                </button>
-
-              /* User Already Submitted Claim */
-
-              ) : alreadyClaimed ? (
-
-                <Link
-                  to="/claims"
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary-light px-4 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary/15"
-                >
-
-                  <ShieldCheck size={18} />
-
-                  Xem yêu cầu đã gửi
-
-                </Link>
-
-              /* Another Claim Already Approved */
-
-              ) : alreadyApproved || isCompleted ? (
-
-                <button
-                  type="button"
-                  disabled
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-semibold text-text-muted"
-                >
-
-                  <CircleCheck size={18} />
-
-                  {isCompleted ? 'Vật phẩm đã được bàn giao' : 'Đã có người được duyệt nhận đồ'}
-
-                </button>
-
-              /* Submit New Claim */
-
-              ) : (
-
-                <Link
-                  to={`/reports/${report.id}/claim`}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark"
-                >
-
-                  <ShieldCheck size={18} />
-
-                  Yêu cầu nhận lại đồ
-
-                </Link>
-
-              )}
+              ) : canClaim ? (
+                <Link to={'/reports/' + encodeURIComponent(report.id) + '/claim'} className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark"><ShieldCheck size={18} />Yêu cầu nhận lại đồ</Link>
+              ) : isLost && report.status === 'OPEN' ? (
+                <Link to="/reports/create?type=FOUND" className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark"><ShieldCheck size={18} />Tôi đã tìm thấy vật phẩm</Link>
+              ) : null}
 
               <p className="mt-2 text-center text-xs leading-relaxed text-text-muted">
                 {actionDescription}
@@ -571,6 +396,8 @@ export default function ReportDetailPage() {
           </section>
 
         </div>
+
+        {editing && isOwner && report.status === 'OPEN' && memberReport && <section className="mt-5"><MemberReportForm key={memberReport.reportId + ':' + memberReport.version} report={memberReport} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} /></section>}
 
         {/* ================= SAFETY NOTICE ================= */}
 
@@ -589,9 +416,8 @@ export default function ReportDetailPage() {
               </h3>
 
               <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-                LostLink sử dụng quy trình xác minh
-                quyền sở hữu trước khi cho phép
-                người dùng liên hệ và bàn giao vật phẩm.
+                Kiểm tra thông tin nhận dạng và xác minh quyền
+                sở hữu trước khi chấp thuận yêu cầu và bàn giao vật phẩm.
               </p>
 
             </div>
@@ -603,7 +429,7 @@ export default function ReportDetailPage() {
             {[
               'Gửi yêu cầu',
               'Xác minh sở hữu',
-              'Trao đổi thông tin',
+              'Chấp thuận yêu cầu',
               'Bàn giao vật phẩm',
             ].map((step, index) => (
 
@@ -643,7 +469,7 @@ export default function ReportDetailPage() {
                 </h2>
 
                 <p className="mt-1 text-xs text-text-secondary">
-                  Gợi ý theo danh mục và loại bài đăng.
+                  Khám phá thêm các vật phẩm có liên quan.
                 </p>
 
               </div>

@@ -10,7 +10,7 @@ import {
 
 import {
   refreshNotifications,
-} from './notificationService'
+} from './demoNotificationService'
 
 import {
   REPORT_CATEGORIES,
