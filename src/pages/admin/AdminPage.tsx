@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { signOut } from 'aws-amplify/auth'
 import { useAuth } from '../../context/auth-context'
-import { accountRoleLabel, reportTypeLabel, reportStatusLabel, processingStatusLabel, matchStatusLabel } from '../../utils/displayLabels'
+import { reportTypeLabel, reportStatusLabel } from '../../utils/displayLabels'
+import { useMemberReports } from '../../hooks/useMember'
+import type { Report } from '../../types/report'
 import { useAccountDisplayName } from '../../hooks/useAccountDisplayName'
 
 import AdminUsersPanel from '../../components/admin/AdminUsersPanel'
@@ -31,85 +33,8 @@ const sections = [
   { id: 'processing', label: 'Xử lý AI', icon: Activity },
 ]
 
-// ================= MOCK DATA =================
-
-// Dữ liệu minh họa cho các trang thống kê
-// Trang quản lý người dùng sử dụng Cognito API thật.
-
-const reports = [
-  ['RPT-001', 'Balo đen', 'LOST', 'Thư viện', 'OPEN'],
-  ['RPT-002', 'Tai nghe', 'FOUND', 'Khu A', 'OPEN'],
-  ['RPT-003', 'Ví da', 'FOUND', 'Khu B', 'OPEN'],
-  ['RPT-004', 'Bình nước', 'LOST', 'Căn tin', 'OPEN'],
-  ['RPT-005', 'Thẻ sinh viên', 'FOUND', 'Thư viện', 'CLOSED'],
-]
-
-const matches = [
-  ['MAT-001', 'RPT-001', 'RPT-003', '82%', 'CANDIDATE'],
-  ['MAT-002', 'RPT-004', 'RPT-002', '76%', 'CANDIDATE'],
-]
-
-const processing = [
-  ['RPT-001', 'Balo đen', 'READY', '3335 ms'],
-  ['RPT-002', 'Tai nghe', 'READY', '4120 ms'],
-  ['RPT-003', 'Ví da', 'READY', '4896 ms'],
-  ['RPT-004', 'Bình nước', 'PROCESSING', '—'],
-  ['RPT-005', 'Thẻ sinh viên', 'PENDING', '—'],
-]
-
-// ================= STATUS =================
-
-const statusColors: Record<string, string> = {
-  READY: 'bg-green-100 text-green-700',
-  ACTIVE: 'bg-green-100 text-green-700',
-  OPEN: 'bg-green-100 text-green-700',
-  ADMIN: 'bg-purple-100 text-purple-700',
-  USER: 'bg-gray-100 text-gray-600',
-  LOST: 'bg-amber-100 text-amber-700',
-  FOUND: 'bg-blue-100 text-blue-700',
-  PENDING: 'bg-amber-100 text-amber-700',
-  PROCESSING: 'bg-blue-100 text-blue-700',
-  FAILED: 'bg-red-100 text-red-700',
-  LOCKED: 'bg-red-100 text-red-700',
-  CLOSED: 'bg-gray-100 text-gray-600',
-  CANDIDATE: 'bg-purple-100 text-purple-700',
-}
-
-function StatusBadge({ value }: { value: string }) {
-  const color = statusColors[value]
-
-  if (!color) {
-    return <span>{value}</span>
-  }
-
-  const label = ['READY', 'PENDING', 'PROCESSING', 'FAILED'].includes(value)
-    ? processingStatusLabel(value)
-    : ['LOST', 'FOUND'].includes(value)
-      ? reportTypeLabel(value)
-      : ['ADMIN', 'USER'].includes(value)
-        ? accountRoleLabel(value)
-        : value === 'ACTIVE' ? 'Đang hoạt động'
-          : value === 'LOCKED' ? 'Đã khóa'
-            : value === 'CANDIDATE' ? matchStatusLabel(value) : reportStatusLabel(value)
-
-  return (
-    <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${color}`}
-    >
-      {label}
-    </span>
-  )
-}
-
-// ================= DATA TABLE =================
-
-function DataTable({
-  columns,
-  rows,
-}: {
-  columns: string[]
-  rows: string[][]
-}) {
+function ReportTable({ reports }: { reports: Report[] }) {
+  const columns = ['Mã bài', 'Vật phẩm', 'Loại bài', 'Khu vực', 'Trạng thái']
   return (
     <div className="overflow-x-auto rounded-xl border border-border bg-white">
       <table className="w-full text-left text-sm">
@@ -127,23 +52,27 @@ function DataTable({
         </thead>
 
         <tbody className="divide-y divide-gray-100">
-          {rows.map(row => (
-            <tr
-              key={row[0]}
-              className="transition hover:bg-gray-50"
-            >
-              {row.map((value, index) => (
-                <td
-                  key={index}
-                  className="whitespace-nowrap px-5 py-4"
-                >
-                  <StatusBadge value={value} />
-                </td>
-              ))}
+          {reports.map(report => (
+            <tr key={report.id} className="transition hover:bg-gray-50">
+              <td className="whitespace-nowrap px-5 py-4">{report.id}</td>
+              <td className="min-w-48 break-words px-5 py-4">{report.title}</td>
+              <td className="whitespace-nowrap px-5 py-4">
+                <span className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${
+                  report.type === 'LOST' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'
+                }`}>
+                  {reportTypeLabel(report.type)}
+                </span>
+              </td>
+              <td className="px-5 py-4">{report.location || '—'}</td>
+              <td className="whitespace-nowrap px-5 py-4">
+                <span className="inline-flex rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
+                  {reportStatusLabel(report.status, report.type)}
+                </span>
+              </td>
             </tr>
           ))}
 
-          {!rows.length && (
+          {!reports.length && (
             <tr>
               <td
                 colSpan={columns.length}
@@ -189,180 +118,112 @@ function StatCard({
   )
 }
 
-// ================= OVERVIEW =================
-
-function OverviewPage({
-  onOpenUsers,
-}: {
+function ReportSection({ overview, onOpenUsers }: {
+  overview: boolean
   onOpenUsers: () => void
 }) {
-  const statuses = [
-    { name: 'READY', color: 'bg-green-600' },
-    { name: 'PROCESSING', color: 'bg-blue-500' },
-    { name: 'PENDING', color: 'bg-amber-500' },
-    { name: 'FAILED', color: 'bg-red-500' },
-  ]
+  const feed = useMemberReports()
+  const [query, setQuery] = useState('')
+  const reports = feed.data.filter(report => report.status === 'OPEN')
+  const term = query.trim().toLowerCase()
+  const filtered = overview ? reports.slice(0, 5) : reports.filter(report =>
+    [report.id, report.title, report.location, report.type, report.status,
+      reportTypeLabel(report.type), reportStatusLabel(report.status, report.type)]
+      .some(value => value?.toLowerCase().includes(term))
+  )
+
+  const count = (type: Report['type']) => {
+    if (feed.isPending || feed.isError) return '—'
+    return reports.filter(report => report.type === type).length
+  }
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      {overview && (
+        <div className="grid gap-4 sm:grid-cols-3">
 
-        <button
-          type="button"
-          onClick={onOpenUsers}
-          className="text-left"
-        >
+          <button
+            type="button"
+            onClick={onOpenUsers}
+            className="text-left"
+          >
+            <StatCard
+              title="Quản lý người dùng"
+              value="Xem"
+              icon={Users}
+              color="bg-green-100 text-green-700"
+            />
+          </button>
+
           <StatCard
-            title="Quản lý người dùng"
-            value="Xem"
-            icon={Users}
-            color="bg-green-100 text-green-700"
+            title="Bài báo mất đồ"
+            value={count('LOST')}
+            icon={Package}
+            color="bg-amber-100 text-amber-700"
           />
-        </button>
 
-        <StatCard
-          title="Bài báo mất đồ"
-          value={reports.filter(row => row[2] === 'LOST').length}
-          icon={Package}
-          color="bg-amber-100 text-amber-700"
-        />
+          <StatCard
+            title="Bài nhặt được đồ"
+            value={count('FOUND')}
+            icon={Package}
+            color="bg-blue-100 text-blue-700"
+          />
 
-        <StatCard
-          title="Bài nhặt được đồ"
-          value={reports.filter(row => row[2] === 'FOUND').length}
-          icon={Package}
-          color="bg-blue-100 text-blue-700"
-        />
-
-        <StatCard
-          title="Cặp AI đề xuất"
-          value={matches.length}
-          icon={ScanSearch}
-          color="bg-purple-100 text-purple-700"
-        />
-      </div>
-
-      <section className="rounded-xl border border-border bg-white p-6">
-        <h2 className="text-lg font-semibold">
-          Trạng thái xử lý AI
-        </h2>
-
-        <div className="mt-6 space-y-5">
-          {statuses.map(status => {
-            const count = processing.filter(
-              row => row[2] === status.name
-            ).length
-
-            const percentage = processing.length
-              ? count / processing.length * 100
-              : 0
-
-            return (
-              <div
-                key={status.name}
-                className="flex items-center gap-4"
-              >
-                <span className="w-24 text-xs font-medium">
-                  {processingStatusLabel(status.name)}
-                </span>
-
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100">
-                  <div
-                    className={`h-full rounded-full ${status.color}`}
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
-
-                <span className="w-8 text-right text-sm font-semibold">
-                  {count}
-                </span>
-              </div>
-            )
-          })}
         </div>
-      </section>
+      )}
 
-      <section>
-        <h2 className="mb-4 text-lg font-semibold">
-          Bài đăng gần đây
-        </h2>
-
-        <DataTable
-          columns={[
-            'Mã bài',
-            'Vật phẩm',
-            'Loại bài',
-            'Khu vực',
-            'Trạng thái',
-          ]}
-          rows={reports}
-        />
-      </section>
-    </div>
-  )
-}
-
-// ================= MANAGEMENT PAGE =================
-
-function ManagementPage({
-  title,
-  description,
-  columns,
-  rows,
-}: {
-  title: string
-  description: string
-  columns: string[]
-  rows: string[][]
-}) {
-  const [query, setQuery] = useState('')
-
-  const filtered = rows.filter(row =>
-    row.some(value =>
-      value.toLowerCase().includes(
-        query.trim().toLowerCase()
-      )
-    )
-  )
-
-  return (
-    <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold">
-            {title}
+            {overview ? 'Bài đăng gần đây' : 'Quản lý bài đăng'}
           </h2>
-
           <p className="mt-1 text-sm text-text-secondary">
-            {description}
+            Bài đăng công khai đang mở.
+            {feed.hasNextPage && (overview
+              ? ' Thống kê chỉ tính các bài đã tải.'
+              : ' Tìm kiếm trong các bài đã tải.')}
           </p>
         </div>
+        {!overview && (
+          <div className="flex w-full max-w-xs items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5">
+            <Search
+              size={17}
+              className="text-gray-400"
+            />
 
-        <div className="flex w-full max-w-xs items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5">
-          <Search
-            size={17}
-            className="text-gray-400"
-          />
-
-          <input
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Tìm kiếm..."
-            aria-label="Tìm kiếm dữ liệu quản trị"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-          />
-        </div>
+            <input
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+              placeholder="Tìm kiếm..."
+              aria-label="Tìm kiếm dữ liệu quản trị"
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+            />
+          </div>
+        )}
       </div>
 
-      <p className="mb-3 text-sm text-text-secondary">
-        {filtered.length} kết quả
-      </p>
-
-      <DataTable
-        columns={columns}
-        rows={filtered}
-      />
+      {feed.isPending && <p role="status">Đang tải bài đăng…</p>}
+      {feed.isError && (
+        <p role="alert" className="text-sm text-red-700">
+          Chưa tải được đầy đủ bài đăng.
+          <button className="ml-2 underline" onClick={() => void feed.refetch()}>Thử lại</button>
+        </p>
+      )}
+      {!feed.isPending && (!feed.isError || reports.length > 0) && (
+        <>
+          {!overview && <p className="text-sm text-text-secondary">{filtered.length} kết quả</p>}
+          <ReportTable reports={filtered} />
+          {feed.hasNextPage && (
+            <button
+              className="rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium disabled:opacity-50"
+              disabled={feed.isFetchingNextPage}
+              onClick={() => void feed.fetchNextPage()}
+            >
+              {feed.isFetchingNextPage ? 'Đang tải…' : overview ? 'Tải thêm để cập nhật thống kê' : 'Tải thêm bài đăng'}
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }
@@ -569,79 +430,20 @@ export default function AdminPage() {
             </div>
           </div>
 
-          {/* Chỉ hiển thị cảnh báo tại các trang còn dùng mock */}
-
-          {currentSection.id !== 'users' && (
-            <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Số liệu minh họa, chưa phải thống kê thực tế.
-            </div>
-          )}
-
-          {/* OVERVIEW */}
-
-          {currentSection.id === 'overview' && (
-            <OverviewPage
+          {(currentSection.id === 'overview' || currentSection.id === 'reports') && (
+            <ReportSection
+              key={currentSection.id}
+              overview={currentSection.id === 'overview'}
               onOpenUsers={() => navigateSection('users')}
             />
           )}
 
-          {/* REAL COGNITO USER MANAGEMENT */}
+          {currentSection.id === 'users' && <AdminUsersPanel />}
 
-          {currentSection.id === 'users' && (
-            <AdminUsersPanel />
-          )}
-
-          {/* REPORTS */}
-
-          {currentSection.id === 'reports' && (
-            <ManagementPage
-              key="reports"
-              title="Quản lý bài đăng"
-              description="Theo dõi các bài báo mất đồ và nhặt được đồ."
-              columns={[
-                'Mã bài',
-                'Vật phẩm',
-                'Loại bài',
-                'Khu vực',
-                'Trạng thái',
-              ]}
-              rows={reports}
-            />
-          )}
-
-          {/* AI MATCHING */}
-
-          {currentSection.id === 'matches' && (
-            <ManagementPage
-              key="matches"
-              title="Kết quả AI Matching"
-              description="Theo dõi các cặp vật phẩm được đề xuất."
-              columns={[
-                'Mã ghép cặp',
-                'Bài báo mất đồ',
-                'Bài nhặt được đồ',
-                'Mức độ tương đồng',
-                'Trạng thái',
-              ]}
-              rows={matches}
-            />
-          )}
-
-          {/* AI PROCESSING */}
-
-          {currentSection.id === 'processing' && (
-            <ManagementPage
-              key="processing"
-              title="Tiến trình xử lý AI"
-              description="Theo dõi tiến độ phân tích hình ảnh vật phẩm."
-              columns={[
-                'Mã bài',
-                'Vật phẩm',
-                'Trạng thái',
-                'Thời gian xử lý',
-              ]}
-              rows={processing}
-            />
+          {(currentSection.id === 'matches' || currentSection.id === 'processing') && (
+            <p className="rounded-xl border border-border bg-white p-6 text-sm text-text-secondary">
+              Chưa có dữ liệu {currentSection.id === 'matches' ? 'ghép cặp AI' : 'xử lý AI'} cấp quản trị.
+            </p>
           )}
 
         </main>
